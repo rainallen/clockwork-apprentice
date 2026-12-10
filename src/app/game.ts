@@ -1,6 +1,5 @@
 import { createInitialBattle, findUnit, moveUnit } from '../battle/battleState';
-import { executeIntent, moveAlongPath, planEnemyAction, refreshIntents } from '../battle/enemyAI';
-import { reachableTiles } from '../battle/movement';
+import { executeIntent, moveAlongPath, planEnemyAction, refreshIntents, warningTiles } from '../battle/enemyAI';import { reachableTiles } from '../battle/movement';
 import { activeUnit, finishActivation, outcome, pruneQueue } from '../battle/queue';
 import { applySkill, isAlive, skillDef, targetTiles } from '../battle/skills';
 import { tileKey, type Vec2 } from '../core/grid';
@@ -212,7 +211,6 @@ export class Game {
     this.hud.setQueue(this.buildQueueView());
     const inspected = this.inspectedUnit() ?? (this.inspectedUnitId ? null : active);
     this.hud.setInspector(inspected ?? null);
-    this.hud.setIntentText(inspected ? this.describeIntent(inspected) : null);
     this.hud.setSkills(myTurn && active ? active.skills.map(skillDef) : [], this.selectedSkill, myTurn);
     this.hud.setSaveTime(this.lastSaveAt);
     this.hud.setOutcome(current);
@@ -232,30 +230,9 @@ export class Game {
         hp: unit.hp,
         maxHp: unit.maxHp,
         active: this.state.queue[0] === id,
-        intent: unit.intent ? this.describeQueueIntent(unit) : '',
       });
     }
     return entries;
-  }
-
-  private describeQueueIntent(unit: UnitState): string {
-    const intent = unit.intent;
-    if (!intent) return '';
-    const target = findUnit(this.state, intent.targetUnitId);
-    const skill = skillDef(intent.skill).name;
-    if (!target) return skill;
-    return `${skill}→${target.name}${intent.willHit ? '' : '（够不着）'}`;
-  }
-
-  private describeIntent(unit: UnitState): string | null {
-    const intent = unit.intent;
-    if (!intent) return null;
-    const target = findUnit(this.state, intent.targetUnitId);
-    const label = `${skillDef(intent.skill).name} → ${target?.name ?? '目标已倒下'}`;
-    const reach = intent.willHit
-      ? `站到 ${intent.plannedTile.x},${intent.plannedTile.y} 打得到`
-      : '这轮够不着，只会走位';
-    return `${label}，${reach}`;
   }
 
   private inspectedUnit(): UnitState | undefined {
@@ -426,23 +403,13 @@ export class Game {
   }
 
   private buildView(): RenderView {
-    const intentTiles = new Set<string>();
-    const intentTargets = new Set<string>();
-    for (const unit of this.state.units) {
-      if (!isAlive(unit) || !unit.intent) continue;
-      intentTiles.add(tileKey(unit.intent.plannedTile));
-      const target = findUnit(this.state, unit.intent.targetUnitId);
-      if (target && isAlive(target)) intentTargets.add(tileKey(target.pos));
-    }
-
     return {
       hover: this.hover,
       activeUnitId: this.state.queue[0] ?? null,
       selectedUnitId: this.inspectedUnitId,
       reachable: this.reachable,
       targets: this.targets,
-      intentTiles,
-      intentTargets,
+      warnings: warningTiles(this.state),
       offsets: this.buildOffsets(),
       flashes: this.flashes,
     };

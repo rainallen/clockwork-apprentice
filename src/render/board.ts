@@ -14,10 +14,8 @@ export interface RenderView {
   reachable: ReadonlySet<string>;
   /** 已选技能的可打格子。 */
   targets: ReadonlySet<string>;
-  /** 敌方意图的落点（他打算站到这）。 */
-  intentTiles: ReadonlySet<string>;
-  /** 被敌方瞄准的单位所在格。 */
-  intentTargets: ReadonlySet<string>;
+  /** 会被打到的警示格：只标「会挨打」，不透露敌人走位与招式。 */
+  warnings: ReadonlySet<string>;
   /** 单位 id → 绘制偏移（世界像素），用于位移补间；只影响画面不改状态。 */
   offsets: ReadonlyMap<string, Vec2>;
   /** 单位 id → 受击闪白强度（0..1）。 */
@@ -32,14 +30,13 @@ export function renderBoard(ctx: CanvasRenderingContext2D, state: BattleState, v
   drawFloor(ctx);
   drawReachable(ctx, view);
   drawTargets(ctx, view);
-  drawIntentTiles(ctx, view);
   drawHover(ctx, view);
 
   for (const unit of state.units) {
     if (isAlive(unit)) drawUnit(ctx, unit, view);
   }
 
-  drawIntentMarks(ctx, view);
+  drawWarnings(ctx, view);
   drawFrame(ctx);
 }
 
@@ -81,18 +78,6 @@ function drawTargets(ctx: CanvasRenderingContext2D, view: RenderView): void {
     ctx.fillRect(x * TILE + 1, y * TILE + 1, TILE - 2, TILE - 2);
     ctx.strokeRect(x * TILE + 2, y * TILE + 2, TILE - 4, TILE - 4);
   });
-}
-
-function drawIntentTiles(ctx: CanvasRenderingContext2D, view: RenderView): void {
-  if (view.intentTiles.size === 0) return;
-  ctx.save();
-  ctx.setLineDash([3, 3]);
-  ctx.strokeStyle = 'rgba(197, 106, 55, 0.75)';
-  ctx.lineWidth = 1;
-  forEachTile(view.intentTiles, (x, y) => {
-    ctx.strokeRect(x * TILE + 0.5, y * TILE + 0.5, TILE - 1, TILE - 1);
-  });
-  ctx.restore();
 }
 
 function drawHover(ctx: CanvasRenderingContext2D, view: RenderView): void {
@@ -154,11 +139,11 @@ function drawActiveBrackets(ctx: CanvasRenderingContext2D, x: number, y: number)
   ctx.fillRect(x + TILE - 2, y + TILE - arm, 2, arm);
 }
 
-/** 被瞄准的单位头顶画一个向下的红色三角。 */
-function drawIntentMarks(ctx: CanvasRenderingContext2D, view: RenderView): void {
-  if (view.intentTargets.size === 0) return;
+/** 会被打到的单位头顶画一个向下的红色三角（不透露是谁在瞄、几时会打）。 */
+function drawWarnings(ctx: CanvasRenderingContext2D, view: RenderView): void {
+  if (view.warnings.size === 0) return;
   ctx.fillStyle = PALETTE.blood;
-  forEachTile(view.intentTargets, (x, y) => {
+  forEachTile(view.warnings, (x, y) => {
     const cx = x * TILE + TILE / 2;
     const top = y * TILE + 1;
     ctx.beginPath();

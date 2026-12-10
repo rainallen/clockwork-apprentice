@@ -25,8 +25,8 @@ export interface SkillDef {
 }
 
 /**
- * 敌方公开意图（设计文档 Q15 全公开）：打谁、用什么、打算站到哪、够不够得着。
- * 任何状态变化后都会重算，所以画面上的预告始终和真结算一致。
+ * 敌方意图：**内部规划数据**，不直接摊给玩家（设计文档 Q15 修订版）。
+ * 对外只暴露 warningTiles ——「这一发真会打中谁」的头顶警示。
  */
 export interface EnemyIntent {
   skill: SkillId;

@@ -16,8 +16,6 @@ export interface QueueEntry {
   hp: number;
   maxHp: number;
   active: boolean;
-  /** 敌方意图的一句话摘要（「打 钟表学徒」），我方为空串。 */
-  intent: string;
 }
 
 export interface Hud {
@@ -25,8 +23,6 @@ export interface Hud {
   setTurn(turn: number): void;
   setQueue(entries: readonly QueueEntry[]): void;
   setInspector(unit: UnitState | null): void;
-  /** 敌方意图的一句话（由 game 层用人话拼好，HUD 不查技能表）。 */
-  setIntentText(text: string | null): void;
   setSkills(defs: readonly SkillDef[], selected: SkillId | null, enabled: boolean): void;
   setSaveTime(at: Date | null): void;
   notify(message: string): void;
@@ -121,20 +117,12 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
 
   let toastTimer = 0;
 
-  let currentUnit: UnitState | null = null;
-  let currentIntent: string | null = null;
-
   const renderInspector = (unit: UnitState | null): void => {
-    currentUnit = unit;
     if (!unit) {
       inspector.innerHTML = '<p class="inspector-empty">未选中单位</p>';
       return;
     }
     const status = unit.moved ? '已移动' : '可移动';
-    const intentLine =
-      currentIntent === null
-        ? ''
-        : `<div><dt>意图</dt><dd class="intent">${currentIntent}</dd></div>`;
     inspector.innerHTML = `
       <div class="inspector-head">
         <span class="inspector-name">${unit.name}</span>
@@ -146,7 +134,6 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
         <div><dt>移动</dt><dd>${unit.moveRange} 格</dd></div>
         <div><dt>坐标</dt><dd>${unit.pos.x}, ${unit.pos.y}</dd></div>
         <div><dt>状态</dt><dd>${status}</dd></div>
-        ${intentLine}
       </dl>
     `;
   };
@@ -162,22 +149,15 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
           const classes = ['queue-item'];
           if (entry.active) classes.push('queue-item-active');
           classes.push(entry.team === 'player' ? 'queue-player' : 'queue-enemy');
-          const intent = entry.intent ? `<span class="queue-intent">${entry.intent}</span>` : '';
           return `<li class="${classes.join(' ')}">
             <span class="queue-name">${entry.name}</span>
             <span class="queue-hp">${entry.hp}/${entry.maxHp}</span>
-            ${intent}
           </li>`;
         })
         .join('');
     },
     setInspector(unit) {
-      currentIntent = null;
       renderInspector(unit);
-    },
-    setIntentText(text) {
-      currentIntent = text;
-      renderInspector(currentUnit);
     },
     setSkills(defs, selected, enabled) {
       skillBar.innerHTML = defs

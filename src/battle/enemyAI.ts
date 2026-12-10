@@ -7,7 +7,7 @@ import { applySkill, isAlive, skillDef, type SkillResult } from './skills';
 /**
  * 敌方行为表（风险 8：先做简单启发式 + 脚本化意图，不做搜索式 AI）。
  * 规则只有一条：优先打现在就能打到的（血最少的那个），否则朝最近的我方单位走。
- * 全程确定性——同样的局面永远给出同样的意图，玩家才能把预告当真。
+ * 全程确定性——同样的局面永远给出同样的规划，玩家才能靠站位去猜与破。
  */
 export interface EnemyPlan {
   intent: EnemyIntent;
@@ -120,7 +120,10 @@ export function executeIntent(state: BattleState, enemyId: string, intent: Enemy
 
 /**
  * 重算所有敌方意图。任何状态变化（移动、出招、死亡）之后都调用，
- * 目的是让画面上的预告永远等于真结算——「全公开」不能只是说说。
+ * 保证内部规划与真结算一致。
+ *
+ * 注意：意图是**内部数据**，不再直接摊给玩家看——对外只给「会被打到的警示」，
+ * 见 warningTiles。想改公开度只改展示层，不要动这里的规划逻辑。
  */
 export function refreshIntents(state: BattleState): void {
   for (const unit of state.units) {
@@ -132,4 +135,19 @@ export function refreshIntents(state: BattleState): void {
     if (plan) unit.intent = plan.intent;
     else delete unit.intent;
   }
+}
+
+/**
+ * 对外的唯一情报：如果我方什么都不做，下一发会打中谁的所在格。
+ * 只给「会挨打」的警示，不透露敌人用什么招、打算站在哪、够不够得着。
+ */
+export function warningTiles(state: BattleState): Set<string> {
+  const tiles = new Set<string>();
+  for (const unit of state.units) {
+    const intent = unit.intent;
+    if (unit.team !== 'enemy' || !isAlive(unit) || !intent || !intent.willHit) continue;
+    const target = state.units.find((candidate) => candidate.id === intent.targetUnitId);
+    if (target && isAlive(target)) tiles.add(tileKey(target.pos));
+  }
+  return tiles;
 }

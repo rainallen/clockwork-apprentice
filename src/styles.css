@@ -234,18 +234,6 @@ canvas.board {
   color: var(--paper);
 }
 
-.queue-intent {
-  display: block;
-  flex: 1 0 100%;
-  font-size: 11px;
-  color: #e08a8a;
-}
-
-.intent {
-  color: #e08a8a;
-  text-align: right;
-}
-
 /* 技能栏 */
 .skill-bar {
   display: flex;

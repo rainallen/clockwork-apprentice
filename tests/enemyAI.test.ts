@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialBattle, findUnit } from '../src/battle/battleState';
-import { executeIntent, moveAlongPath, planEnemyAction, refreshIntents } from '../src/battle/enemyAI';
+import { executeIntent, moveAlongPath, planEnemyAction, refreshIntents, warningTiles } from '../src/battle/enemyAI';
 import { manhattan, vec } from '../src/core/grid';
 
 describe('敌方意图与行为', () => {
@@ -100,5 +100,57 @@ describe('敌方意图与行为', () => {
     refreshIntents(state);
     expect(planEnemyAction(state, 'e-rustmite-a')).toBeNull();
     expect(findUnit(state, 'e-rustmite-a')?.intent).toBeUndefined();
+  });
+});
+
+describe('对外情报：只给受击预警', () => {
+  it('开局只有「真会被打中」的那一个亮警示，其余敌人一点不透露', () => {
+    const state = createInitialBattle();
+    refreshIntents(state);
+    // 锈蚀虫乙 (6,3) 走 3 格能咬到齿轮崽 (2,3)；其余敌人这轮都够不着
+    const warnings = warningTiles(state);
+    expect(warnings.size).toBe(1);
+    expect(warnings.has('2,3')).toBe(true);
+  });
+
+  it('被瞄准且会打中时，只在受害者所在格亮警示', () => {
+    const state = createInitialBattle();
+    const mite = findUnit(state, 'e-rustmite-a');
+    const gearling = findUnit(state, 'u-gearling');
+    if (!mite || !gearling) return;
+    mite.pos = vec(2, 2); // 学徒与齿轮崽都是邻居，齿轮崽血少 → 瞄他
+
+    refreshIntents(state);
+    const warnings = warningTiles(state);
+    expect(warnings.has('2,3')).toBe(true); // 齿轮崽 (2,3)
+    expect(warnings.has('1,2')).toBe(false); // 学徒没被瞄，不该亮
+    expect(warnings.size).toBe(1);
+  });
+
+  it('警示只反映「会不会挨打」，不泄露落点与招式', () => {
+    const state = createInitialBattle();
+    const boiler = findUnit(state, 'e-boiler');
+    const apprentice = findUnit(state, 'u-apprentice');
+    const gearling = findUnit(state, 'u-gearling');
+    const sentry = findUnit(state, 'u-sentry');
+    if (!boiler || !apprentice || !gearling || !sentry) return;
+
+    // 只留锅炉壳在场，避免别的敌人也亮警示，干扰断言
+    for (const unit of state.units) {
+      if (unit.team === 'enemy' && unit.id !== 'e-boiler') unit.hp = 0;
+    }
+    boiler.pos = vec(2, 2);
+    apprentice.pos = vec(0, 5);
+    gearling.pos = vec(6, 5);
+    sentry.pos = vec(7, 0);
+
+    refreshIntents(state);
+    expect(boiler.intent).toBeDefined();
+    expect(boiler.intent?.willHit).toBe(false);
+    expect(warningTiles(state).size).toBe(0);
+
+    apprentice.pos = vec(1, 2); // 回到锅炉壳旁边
+    refreshIntents(state);
+    expect(warningTiles(state).has('1,2')).toBe(true);
   });
 });
