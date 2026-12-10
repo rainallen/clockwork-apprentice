@@ -1,0 +1,258 @@
+:root {
+  --ink: #0c0a0e;
+  --panel: #14111a;
+  --panel-2: #1c1822;
+  --line: #3a3324;
+  --brass: #b07d2b;
+  --brass-dark: #6a4a1e;
+  --brass-light: #e5b95c;
+  --paper: #e8dcc0;
+  --muted: #9a8f78;
+  --danger: #a3242a;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: Consolas, 'Courier New', ui-monospace, monospace;
+  font-size: 15px;
+}
+
+#app {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 顶栏 */
+.hud-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+}
+
+.hud-title {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: 2px;
+  color: var(--brass-light);
+}
+
+.hud-sub {
+  margin-left: 12px;
+  font-size: 12px;
+  letter-spacing: 1px;
+  color: var(--muted);
+}
+
+.hud-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hud-chip {
+  padding: 4px 10px;
+  border: 1px solid var(--brass-dark);
+  background: #17141c;
+  color: var(--paper);
+  font-size: 13px;
+}
+
+.hud-chip b {
+  color: var(--brass-light);
+}
+
+.hud-chip-muted {
+  color: var(--muted);
+  border-color: var(--line);
+}
+
+/* 主区 */
+.hud-main {
+  flex: 1;
+  display: flex;
+  gap: 18px;
+  padding: 18px 20px;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.board-wrap {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--brass-dark);
+  background: var(--ink);
+  box-shadow: 0 0 0 1px #000 inset, 0 12px 30px rgba(0, 0, 0, 0.55);
+}
+
+canvas.board {
+  display: block;
+  image-rendering: pixelated;
+  cursor: crosshair;
+  touch-action: manipulation;
+}
+
+/* 侧栏 */
+.hud-side {
+  width: 280px;
+  flex: 0 0 280px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.hud-side-title {
+  margin: 0 0 10px;
+  font-size: 14px;
+  letter-spacing: 2px;
+  color: var(--brass);
+}
+
+.inspector-empty {
+  margin: 0;
+  color: var(--muted);
+}
+
+.inspector-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--line);
+}
+
+.inspector-name {
+  font-size: 16px;
+  color: var(--brass-light);
+}
+
+.inspector-tag {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.inspector-stats {
+  margin: 10px 0 0;
+  display: grid;
+  gap: 6px;
+}
+
+.inspector-stats > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.inspector-stats dt {
+  color: var(--muted);
+}
+
+.inspector-stats dd {
+  margin: 0;
+  color: var(--paper);
+}
+
+.hint {
+  margin: 14px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+/* 底栏 */
+.hud-bottom {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.hud-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.btn {
+  padding: 8px 16px;
+  border: 1px solid var(--brass-dark);
+  background: #17141c;
+  color: var(--paper);
+  font-family: inherit;
+  font-size: 14px;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+
+.btn:hover {
+  border-color: var(--brass-light);
+  color: var(--brass-light);
+}
+
+.btn-primary {
+  border-color: var(--brass);
+  background: #241c10;
+  color: var(--brass-light);
+}
+
+.btn-danger {
+  border-color: var(--danger);
+  color: #e08a8a;
+}
+
+.btn-danger:hover {
+  border-color: #e08a8a;
+  color: #ffb3b3;
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--brass-light);
+  outline-offset: 2px;
+}
+
+.toast {
+  min-height: 18px;
+  font-size: 13px;
+  color: var(--brass-light);
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.toast-visible {
+  opacity: 1;
+}
+
+@media (max-width: 860px) {
+  .hud-main {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .hud-side {
+    width: auto;
+    flex: 1 1 auto;
+  }
+}

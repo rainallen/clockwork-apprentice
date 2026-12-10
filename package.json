@@ -1,0 +1,20 @@
+{
+  "name": "clockwork-apprentice",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "网页单机 Roguelike 回合制战棋《发条学徒》",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^7.2.2",
+    "vitest": "^3.2.4"
+  }
+}
