@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<!--
+  发条远征 · 战斗界面静态原型(grill-with-ui visual · kind=prototype · v2 糙像素重绘)
+  主题:网页版回合制战棋(跑图向,轻机制有特色)— 定稿设计的第一张战斗画面切稿。
+
+  v2 改动(仅美术皮肤,布局/面板/信息层级/全部文案不动):
+    按反馈整体调「糙」→ 2010 年前后独立游戏式粗像素:单位改为 8×8 手拼像素块(5px 大颗粒,
+    JS 渲染),棋盘 tile 用 12px 粗棋盘格抖动纹理;限制为 16 色色板(见 :root);
+    硬边 + 2-3px 粗轮廓,所有渐变/发光/柔化阴影/圆角移除,以硬边偏移阴影与简单抖动替代;
+    HUD 文字改等宽像素字体感(中文 SimSun 位图味 + Consolas 数字)。
+
+  16 色色板:#141008 #241b11 #3a2b1c #55422c #7a5c3a #b3a07c #c9a05a #ecdcba
+            #9a5b38 #6b3120 #5b544b #8b95a2 #bcd4e8 #46c8bd #8fca55 #ff5a3c
+
+  反映的问题(均已定稿回答,无假设区域):
+    q1  Roguelike 单局 + 节点地图(顶栏节点进度「第 2 幕 · 节点 6/17」)
+    q5  小盘高密:约 6×8 格,我方 4 单位 vs 敌方 5 单位,单场 5-10 分钟
+    q6  复古机械/蒸汽朋克 + 粗糙像素(本版按反馈加重糙味)
+    q7  牌组即成长(牌库纯净度即战斗力)
+    q8  核心主角 + 拼装发条僚机(发条/铜管/活塞三型僚机,可换可弃)
+    q9  节点级自动存档(HUD 存档状态行)
+    q10/q13 次序队列:每轮按速度排定可见队列,时序牌可把敌人推后(»)/把自己提前(«)——次序本身是资源
+    q14 每单位独立小牌库,每蓝图 6-10 张(HUD 牌堆/弃牌堆计数按蓝图分列)
+    q15 意图全公开(ITB 式):敌人头顶意图 + 棋盘目标格标记 + 队列内意图缩略
+    q16 抽三选一:轮到我方单位时底部弹出翻 3 张选 1 打出、其余 2 张进弃牌堆;时序词条如「目标延后一位」
+    q18 僚机战损缺席至下个工匠节点、主角倒下=整局失败(仅文案层面)
+    q19 战斗 Canvas + HUD 用 DOM 文字界面(本原型以 DOM+CSS 整体呈现,布局即 HUD 信息层级稿)
+    q21 主角 = 钟表匠学徒
+    q22 中数字:HP 15-40、伤害 4-15(血条 + 数字)
+    q24 无悔棋(HUD 页脚注明)
+
+  说明:卡名、敌人名、数值均为示意填充;系统字体(中文 SimSun 位图感 / 数字 Consolas,
+  缺失时回退 Microsoft YaHei),无任何外部资源与网络请求。静态可交互:悬停高亮、
+  队列/棋盘/HUD 单位联动、点击预选卡牌,无真实战斗逻辑。
+-->
+<html lang='zh-CN'>
+<head>
+<meta charset='UTF-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>发条远征 · 战斗界面原型 v2(粗像素)</title>
+<style>
+:root{
+  --blk:#141008; --pn:#241b11; --wd:#3a2b1c; --ln:#55422c; --md:#7a5c3a;
+  --dim:#b3a07c; --br:#c9a05a; --crm:#ecdcba;
+  --rst:#9a5b38; --red:#6b3120; --ir:#5b544b; --stl:#8b95a2;
+  --pbl:#bcd4e8; --teal:#46c8bd; --grn:#8fca55; --alr:#ff5a3c;
+  --tile:48px;
+}
+*{box-sizing:border-box;margin:0;padding:0;border-radius:0}
+html,body{background:var(--blk)}
+body{
+  font-family:Consolas,'Courier New',SimSun,NSimSun,'Microsoft YaHei',monospace;
+  color:var(--crm); padding:10px 8px 18px;
+  background:repeating-linear-gradient(0deg,#141008 0 4px,#18120a 4px 8px);
+}
+.num,.mono{font-family:Consolas,'Courier New',monospace}
+#stage{max-width:1000px;margin:0 auto}
+.pane{
+  background:var(--pn); border:2px solid var(--ln);
+  box-shadow:inset 0 2px 0 var(--wd), inset 0 -2px 0 #1b140c, 3px 3px 0 var(--blk);
+}
+.pane-t{
+  font-size:11px; letter-spacing:3px; color:var(--br);
+  padding:6px 12px 5px; border-bottom:2px solid var(--ln);
+  background:conic-gradient(var(--wd) 0 25%,var(--pn) 0 50%,var(--wd) 0 75%,var(--pn) 0) 0 0/8px 8px;
+}
+.pane-c{font-size:10px;color:var(--md);padding:5px 12px 7px;border-top:2px solid var(--wd);line-height:1.6}
+
+/* ============ 顶栏 ============ */
+#topbar{display:flex;align-items:center;gap:16px;padding:8px 14px;margin-bottom:8px}
+.brand{font-size:18px;font-weight:bold;letter-spacing:4px;color:var(--crm);display:flex;align-items:center;gap:9px;white-space:nowrap}
+.brand em{font-style:normal;font-size:9px;letter-spacing:2px;color:var(--md);font-family:Consolas,monospace}
+.gearico{width:14px;height:14px;border:3px dashed var(--br);display:inline-block;position:relative;animation:gspin 2s steps(4) infinite;flex:none}
+.gearico::after{content:'';position:absolute;left:2px;top:2px;width:4px;height:4px;background:var(--md)}
+.crumb{font-size:12px;color:var(--dim);letter-spacing:1px}
+.crumb b{color:var(--crm)}
+.save{margin-left:auto;font-size:11px;color:var(--grn);white-space:nowrap}
+.save::before{content:'■';font-size:8px;margin-right:5px;vertical-align:1px}
+
+/* ============ 次序队列 ============ */
+#queue{display:flex;align-items:stretch;gap:10px;padding:8px 12px;margin-bottom:8px;position:relative}
+.q-label{width:66px;flex:none;border-right:2px dashed var(--ln);padding:4px 8px 4px 0}
+.q-label b{font-size:13px;letter-spacing:2px;color:var(--br);display:block}
+.q-label small{font-size:9px;color:var(--md);display:block;margin-top:4px;line-height:1.5}
+.q-slots{flex:1;display:flex;gap:6px;min-width:0}
+.qs{
+  flex:1;min-width:0;position:relative;text-align:center;
+  background:var(--pn);border:1px solid var(--ln);border-top:4px solid var(--md);
+  padding:4px 2px 4px;cursor:pointer;transition:filter .1s;
+}
+.qs.ally{border-top-color:var(--teal)}
+.qs.foe{border-top-color:var(--rst)}
+.qs:hover{filter:brightness(1.35)}
+.qs .q-ord{position:absolute;top:2px;left:4px;font-size:9px;color:var(--md)}
+.qs .q-sp{font-size:9px;color:var(--md)}
+.qs b{display:block;font-size:11px;font-weight:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.qs small{display:block;font-size:9px;color:var(--md)}
+.qs .q-int{display:block;font-size:9px;color:var(--alr);margin-top:2px;white-space:nowrap}
+.qs .q-int.def{color:var(--pbl)}
+.qs.now{border:2px solid var(--br);border-top:4px solid var(--br);background:var(--wd)}
+.qs.now::after{
+  content:'行动中';position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);
+  font-size:9px;background:var(--br);color:var(--blk);font-weight:bold;padding:0 5px;letter-spacing:2px;
+}
+.qs .fx{
+  position:absolute;top:-9px;right:-4px;font-size:9px;padding:0 4px;line-height:14px;
+  border:1px dashed var(--br);background:var(--pn);color:var(--br);white-space:nowrap;
+}
+.q-note{width:170px;flex:none;border-left:2px dashed var(--ln);padding:2px 0 2px 10px;font-size:9.5px;color:var(--dim);line-height:1.6;align-self:center}
+.q-note b{color:var(--crm)}
+.linked{outline:3px solid var(--br);outline-offset:0}
+
+/* ============ 主区:战盘 + HUD ============ */
+#battle{display:flex;gap:12px;padding:0 0 8px;align-items:flex-start}
+#boardwrap{flex:none;position:relative}
+#boardwrap .gear-deco{position:absolute;width:16px;height:16px;border:3px dashed var(--md);opacity:.6;animation:gspin 3s steps(4) infinite}
+#boardwrap .g1{right:6px;top:30px}
+#boardwrap .g2{left:6px;bottom:26px;animation-direction:reverse}
+#board{
+  display:grid;position:relative;
+  grid-template-columns:repeat(8,var(--tile));
+  grid-template-rows:repeat(6,var(--tile));
+  gap:3px;padding:14px;margin:0 auto;
+  background:var(--blk);
+  border:3px solid var(--ln);
+  box-shadow:inset 0 0 0 2px var(--blk), 4px 4px 0 var(--blk);
+}
+.tile{position:relative;z-index:1;cursor:pointer}
+/* 12px 粗棋盘格抖动 = 大像素颗粒 */
+.tile.t0{background:conic-gradient(var(--wd) 0 25%,var(--ln) 0 50%,var(--wd) 0 75%,var(--ln) 0) 0 0/24px 24px}
+.tile.t1{background:var(--wd);box-shadow:inset 0 0 0 1px #1d1610}
+.tile.tr{background:conic-gradient(var(--ln) 0 25%,var(--rst) 0 50%,var(--ln) 0 75%,var(--rst) 0) 0 0/16px 16px}
+.tile.bl::before{content:'';position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;background:var(--md);box-shadow:0 0 0 2px var(--blk)}
+.tile:hover{filter:brightness(1.4)}
+.tile:hover::after{content:'';position:absolute;inset:0;border:3px solid var(--br)}
+
+/* 目标格标记(意图全公开,抖动代替斜纹渐变) */
+.mark{position:relative;z-index:3}
+.mark.atk{border:3px solid var(--alr);background:conic-gradient(var(--wd) 0 25%,var(--red) 0 50%,var(--wd) 0 75%,var(--red) 0) 0 0/12px 12px}
+.mark.atk b{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  background:var(--red);border:2px solid var(--alr);color:var(--crm);
+  font-size:11px;font-weight:normal;padding:1px 4px;white-space:nowrap;
+}
+.mark.area{border:3px dashed var(--alr);background:conic-gradient(var(--pn) 0 25%,var(--red) 0 50%,var(--pn) 0 75%,var(--red) 0) 0 0/16px 16px}
+.mark.area b{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  background:var(--blk);border:2px dashed var(--alr);color:var(--crm);
+  font-size:9px;font-weight:normal;padding:1px 3px;white-space:nowrap;line-height:1.5;
+}
+.mark.self{border:3px solid var(--pbl);background:conic-gradient(var(--ir) 0 25%,var(--stl) 0 50%,var(--ir) 0 75%,var(--stl) 0) 0 0/16px 16px}
+.mark.self b{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  background:var(--blk);border:2px solid var(--pbl);color:var(--pbl);
+  font-size:10px;font-weight:normal;padding:1px 4px;white-space:nowrap;
+}
+/* 当前行动者角落框:两帧硬切闪烁 */
+.aframe{z-index:4;pointer-events:none;animation:apulse 1s steps(1) infinite}
+
+/* ============ 单位(8×8 像素,5px 颗粒,JS 渲染) ============ */
+.unit{position:relative;z-index:5;cursor:pointer}
+.unit:hover{filter:brightness(1.3)}
+.sp{position:absolute;left:4px;top:3px;width:40px;height:40px}
+.sp .px{position:absolute;width:5px;height:5px}
+.u-hp{position:absolute;left:3px;top:41px;width:42px;height:8px;background:var(--blk);border:1px solid var(--blk)}
+.u-hp i{display:block;height:100%;background:var(--grn)}
+.unit.foe .u-hp i{background:var(--alr)}
+/* 血条按 4px 段切块,像素计量感 */
+.u-hp i{background-image:repeating-linear-gradient(90deg,transparent 0 4px,var(--blk) 4px 6px)}
+.u-nm{
+  position:absolute;left:-6px;top:49px;width:52px;text-align:center;
+  font-size:9px;font-weight:normal;color:var(--crm);text-shadow:1px 1px 0 var(--blk);
+  white-space:nowrap;
+}
+.u-int{position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:1px;z-index:9;pointer-events:none}
+.u-int .m{display:flex;align-items:center;gap:4px;background:var(--pn);border:2px solid var(--rst);padding:1px 5px;font-size:10px;white-space:nowrap;color:var(--crm)}
+.u-int .s{font-size:9px;color:var(--dim);background:var(--pn);padding:0 3px;white-space:nowrap}
+.u-turn{
+  position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);
+  background:var(--br);color:var(--blk);font-size:10px;font-weight:bold;
+  padding:1px 6px;white-space:nowrap;letter-spacing:1px;z-index:9;
+}
+
+/* 意图小图标(方块拼装,无圆角) */
+.ic{width:12px;height:12px;position:relative;display:inline-block;flex:none}
+.ic-atk::before{content:'';position:absolute;left:6px;top:-1px;width:4px;height:12px;background:var(--crm);transform:rotate(45deg)}
+.ic-atk::after{content:'';position:absolute;left:1px;top:5px;width:11px;height:4px;background:var(--md);transform:rotate(45deg)}
+.ic-shd::before{content:'';position:absolute;left:2px;top:1px;width:8px;height:10px;border:2px solid var(--pbl);background:var(--stl)}
+.ic-gau{border:2px solid var(--br);background:var(--blk)}
+.ic-gau::after{content:'';position:absolute;left:4px;top:1px;width:2px;height:5px;background:var(--alr);transform:rotate(30deg)}
+.ic-psh::before{content:'';position:absolute;left:1px;top:5px;width:7px;height:2px;background:var(--grn)}
+.ic-psh::after{content:'';position:absolute;left:8px;top:2px;border:3px solid transparent;border-left:5px solid var(--grn)}
+.ic-tmg{border:2px solid var(--br)}
+.ic-tmg::after{content:'';position:absolute;left:4px;top:2px;width:2px;height:4px;background:var(--crm);transform:rotate(40deg);transform-origin:1px 4px}
+
+@keyframes gspin{to{transform:rotate(360deg)}}
+@keyframes apulse{
+  0%,49%{box-shadow:inset 0 0 0 3px var(--br)}
+  50%,100%{box-shadow:inset 0 0 0 3px var(--crm)}
+}
+
+/* ============ 右侧 HUD ============ */
+#hud{flex:1;min-width:360px;display:flex;flex-direction:column;gap:8px}
+.hsec{padding:8px 10px}
+.hsec h4{font-size:12px;font-weight:normal;letter-spacing:3px;color:var(--br);border-bottom:2px dashed var(--ln);padding-bottom:4px;margin-bottom:6px}
+.hsec h4 small{float:right;font-size:9px;color:var(--md);letter-spacing:0;margin-top:2px}
+.kv{display:flex;font-size:11px;line-height:1.9}
+.kv span{width:64px;flex:none;color:var(--md)}
+.kv b{font-weight:normal;color:var(--crm)}
+.kv.save b{color:var(--grn)}
+.hint{font-size:9.5px;color:var(--md);line-height:1.6;margin-top:4px;border-top:2px dashed var(--wd);padding-top:4px}
+.hint b{color:var(--crm);font-weight:normal}
+.cols2{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+.colh{font-size:10px;color:var(--dim);letter-spacing:2px;margin:2px 0 3px}
+.hud-row{display:flex;align-items:center;gap:6px;padding:3px 4px;border:1px solid transparent;cursor:pointer}
+.hud-row:hover,.hud-row.linked{border-color:var(--md);background:var(--wd)}
+.hud-row .dot{width:10px;height:10px;flex:none;box-shadow:0 0 0 1px var(--blk)}
+.hud-row .nm{flex:1;min-width:0;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hud-row .nm small{display:block;font-size:9px;color:var(--md)}
+.hud-row .nm small.it{color:var(--alr)}
+.hud-row .nm small.df{color:var(--pbl)}
+.hud-row .bar{width:56px;height:9px;flex:none;background:var(--blk);border:1px solid var(--blk)}
+.hud-row .bar i{display:block;height:100%}
+.hud-row.a .bar i{background:var(--grn)}
+.hud-row.e .bar i{background:var(--alr)}
+.hud-row .hpnum{width:42px;flex:none;text-align:right;font-size:10px;color:var(--dim)}
+.deck-row{display:flex;align-items:center;gap:8px;font-size:11px;padding:3px 4px;border:1px solid transparent}
+.deck-row.cur{border-color:var(--br);background:var(--wd)}
+.deck-row .dn{flex:1}
+.deck-row .dn small{color:var(--md);font-size:9px;margin-left:4px}
+.deck-row .cnt{font-size:10px;color:var(--dim);white-space:nowrap}
+.deck-row .cnt b{color:var(--crm);font-weight:normal}
+.deck-row .cur-tag{font-size:9px;color:var(--blk);background:var(--br);padding:0 4px;font-weight:bold}
+.log{list-style:none;font-size:10px;line-height:1.75;color:var(--dim)}
+.log b{color:var(--br);font-weight:normal;font-family:Consolas,monospace;margin-right:5px}
+.log em{font-style:normal;color:var(--crm)}
+.log .qfx{color:var(--br)}
+.hfoot{font-size:10px;color:var(--md);text-align:center;letter-spacing:2px;padding:2px 0}
+.hfoot i{font-style:normal;color:var(--md);margin:0 6px}
+
+/* ============ 底部:抽三选一 ============ */
+#drawpanel{margin-top:2px;padding:10px 12px 12px;position:relative}
+.dp-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.dp-head b{font-size:14px;color:var(--crm);letter-spacing:1px}
+.dp-head span{font-size:11px;color:var(--dim)}
+.dp-head .dp-hint{margin-left:auto;font-size:10px;color:var(--md)}
+.dp-head .dp-hint u{text-decoration:none;border-bottom:1px dashed var(--br);color:var(--br)}
+.dp-body{display:flex;gap:12px;margin-top:9px;align-items:stretch}
+.dp-cards{flex:1;display:flex;gap:12px}
+.card{
+  flex:1;max-width:236px;min-height:172px;position:relative;cursor:pointer;
+  background:conic-gradient(var(--pn) 0 25%,#221910 0 50%,var(--pn) 0 75%,#221910 0) 0 0/12px 12px;
+  border:2px solid var(--ln);padding:9px 11px 6px;display:flex;flex-direction:column;
+  box-shadow:inset 0 2px 0 var(--wd), 4px 4px 0 var(--blk);
+  transition:transform .1s,border-color .1s;
+}
+.card:hover{transform:translateY(-4px);border-color:var(--br)}
+.card.picked{outline:3px solid var(--br);outline-offset:0;border-color:var(--br)}
+.card.picked::after{
+  content:'✓ 已预选';position:absolute;top:6px;right:8px;font-size:9px;color:var(--blk);
+  background:var(--br);padding:0 4px;font-weight:bold;letter-spacing:1px;
+}
+.c-top{display:flex;align-items:center;gap:7px}
+.cost{width:22px;height:22px;flex:none;border:2px solid var(--br);color:var(--crm);font-size:12px;font-weight:bold;display:flex;align-items:center;justify-content:center;background:var(--blk)}
+.ctype{font-size:9px;padding:1px 5px;border:1px solid;letter-spacing:1px}
+.t-atk{color:var(--alr);border-color:var(--red)}
+.t-skl{color:var(--pbl);border-color:var(--ir)}
+.csrc{margin-left:auto;font-size:9px;color:var(--md)}
+.cname{font-size:15px;letter-spacing:2px;color:var(--crm);margin:7px 0 6px;border-bottom:2px solid var(--wd);padding-bottom:6px}
+.c-stat{display:flex;align-items:center;gap:6px;font-size:11px;margin-top:5px}
+.c-stat em{font-style:normal;color:var(--md);font-size:10px;width:30px;flex:none}
+.c-stat b{font-weight:normal;color:var(--alr)}
+.c-stat span{color:var(--dim)}
+.kw{border:1px dashed var(--br);color:var(--br);padding:0 5px;font-size:10px;white-space:nowrap}
+.kw.na{border-color:var(--ln);color:var(--md)}
+.c-foot{margin-top:auto;font-size:9px;color:var(--md);padding-top:6px}
+.dp-side{width:236px;flex:none;border-left:2px dashed var(--ln);padding-left:12px;display:flex;flex-direction:column;gap:8px}
+.dp-side .dt{font-size:11px;color:var(--dim)}
+.dp-side .dt b{color:var(--crm);font-weight:normal}
+.pips{display:flex;gap:4px;align-items:flex-end}
+.pip{width:12px;height:16px;border:2px solid var(--ln);background:var(--wd)}
+.pip.d{background:#1d1610;border-style:dashed}
+.pip.o{background:var(--br);border-color:var(--crm)}
+.pip-leg{font-size:9px;color:var(--md);line-height:1.7}
+.pip-leg i{font-style:normal;display:inline-block;width:9px;height:11px;margin:0 3px -1px 8px;border:2px solid var(--ln);background:var(--wd)}
+.pip-leg i.d{background:#1d1610;border-style:dashed}
+.pip-leg i.o{background:var(--br);border-color:var(--crm)}
+.btnrow{display:flex;gap:8px;margin-top:2px}
+.btn{
+  flex:1;font-size:12px;letter-spacing:2px;padding:6px 4px;cursor:pointer;
+  background:var(--wd);color:var(--crm);border:2px solid var(--md);
+  box-shadow:3px 3px 0 var(--blk);font-family:inherit;
+}
+.btn.primary{background:var(--br);color:var(--blk);font-weight:bold;border-color:var(--crm)}
+.btn:hover{filter:brightness(1.25)}
+.btn:active{transform:translate(2px,2px);box-shadow:none}
+.dp-note{font-size:9px;color:var(--md);line-height:1.7;margin-top:auto}
+#pagefoot{text-align:center;font-size:9px;color:var(--md);letter-spacing:2px;margin-top:10px}
+
+/* 队列小肖像(方块) */
+.mini{position:relative;width:22px;height:16px;margin:3px auto 2px;background:var(--md);box-shadow:inset 0 -3px 0 var(--blk),0 0 0 1px var(--blk)}
+.m-app{background:var(--teal)}.m-app::after{content:'';position:absolute;left:8px;top:5px;width:6px;height:6px;border:1px dashed var(--br)}
+.m-sct{background:var(--grn)}.m-sct::after{content:'';position:absolute;left:8px;top:4px;width:6px;height:6px;border:1px dashed var(--br)}
+.m-can{background:#e39a3b}.m-can::after{content:'';position:absolute;right:-4px;top:6px;width:7px;height:4px;background:var(--rst)}
+.m-shd{background:#e6cc53}.m-shd::after{content:'';position:absolute;right:0;top:2px;width:5px;height:12px;background:var(--stl)}
+.m-glm{background:var(--ir);height:19px;margin-top:1px}.m-glm::after{content:'';position:absolute;left:8px;top:4px;width:4px;height:3px;background:var(--alr)}
+.m-hnd{background:var(--rst);height:12px;margin-top:5px}.m-hnd::after{content:'';position:absolute;left:8px;top:3px;width:6px;height:6px;border:1px dashed var(--br)}
+.m-boi{background:#7c4630}.m-boi::after{content:'';position:absolute;left:8px;top:5px;width:6px;height:6px;border:1px solid var(--br)}
+.m-wrd{background:#4e4841;height:19px;margin-top:1px}.m-wrd::after{content:'';position:absolute;left:7px;top:7px;width:6px;height:3px;background:var(--alr)}
+</style>
+</head>
+<body>
+<div id='stage'>
+
+  <!-- 顶栏:游戏名 / 节点进度 / 自动存档 -->
+  <header id='topbar' class='pane'>
+    <div class='brand'><span class='gearico'></span>发条远征<em>CLOCKWORK EXPEDITION</em></div>
+    <div class='crumb'>第 2 幕 · 节点 <b class='num'>6/17</b> · <b>战斗:废弃锅炉房</b></div>
+    <div class='save'>节点级自动存档 · 刚刚</div>
+  </header>
+
+  <!-- 次序队列:速度排定,当前行动者高亮,»/« 为队列操纵暗示 -->
+  <section id='queue' class='pane'>
+    <div class='q-label'><b>次序队列</b><small>按速度排定<br>轮到即翻开牌库</small></div>
+    <div class='q-slots'>
+      <div class='qs ally now' data-unit='u-app' title='钟表匠学徒 · 速 6 · 正在行动'>
+        <span class='q-ord num'>1</span><span class='mini m-app'></span>
+        <b>学徒</b><small class='num'>速 6</small>
+      </div>
+      <div class='qs ally' data-unit='u-sct' title='发条·斥候 · 速 8 · 受「疾行」影响:已提前一位'>
+        <span class='q-ord num'>2</span><span class='mini m-sct'></span>
+        <b>斥候</b><small class='num'>速 8</small>
+        <span class='fx' title='时序效果:自己提前一位(「疾行」)'>«提前1</span>
+      </div>
+      <div class='qs foe' data-unit='u-h1' title='齿轮犬·甲 · 速 7 · 意图:扑咬 9'>
+        <span class='q-ord num'>3</span><span class='mini m-hnd'></span>
+        <b>犬·甲</b><small class='num'>速 7</small>
+        <span class='q-int'>击 9</span>
+      </div>
+      <div class='qs ally' data-unit='u-shd' title='活塞·盾卫 · 速 7'>
+        <span class='q-ord num'>4</span><span class='mini m-shd'></span>
+        <b>盾卫</b><small class='num'>速 7</small>
+      </div>
+      <div class='qs foe' data-unit='u-glm' title='蒸汽傀儡 · 速 6 · 意图:重锤 14'>
+        <span class='q-ord num'>5</span><span class='mini m-glm'></span>
+        <b>傀儡</b><small class='num'>速 6</small>
+        <span class='q-int'>击 14</span>
+      </div>
+      <div class='qs ally' data-unit='u-can' title='铜管·炮台 · 速 5'>
+        <span class='q-ord num'>6</span><span class='mini m-can'></span>
+        <b>炮台</b><small class='num'>速 5</small>
+      </div>
+      <div class='qs foe' data-unit='u-boi' title='锅炉傀儡 · 速 4 · 受「校准齿轮」影响:被推后一位;蓄压中'>
+        <span class='q-ord num'>7</span><span class='mini m-boi'></span>
+        <b>锅炉</b><small class='num'>速 4</small>
+        <span class='q-int def'>蓄压</span>
+        <span class='fx' title='时序效果:目标延后一位(「校准齿轮」)'>»延后1</span>
+      </div>
+      <div class='qs foe' data-unit='u-wrd' title='锈蚀守卫 · 速 4 · 意图:铁壁 8'>
+        <span class='q-ord num'>8</span><span class='mini m-wrd'></span>
+        <b>守卫</b><small class='num'>速 4</small>
+        <span class='q-int def'>盾 8</span>
+      </div>
+      <div class='qs foe' data-unit='u-h2' title='齿轮犬·乙 · 速 3 · 意图:撕咬 8(上轮被打退,HP 9/16)'>
+        <span class='q-ord num'>9</span><span class='mini m-hnd'></span>
+        <b>犬·乙</b><small class='num'>速 3</small>
+        <span class='q-int'>击 8</span>
+      </div>
+    </div>
+    <div class='q-note'><b>次序即资源</b>:时序牌可把敌人推后(»)、把自己提前(«)。悬停肖像可在棋盘与状态表定位单位。</div>
+  </section>
+
+  <!-- 主区:战盘(居中偏左)+ 右侧 DOM 文字 HUD -->
+  <main id='battle'>
+    <div id='boardwrap' class='pane'>
+      <div class='pane-t'>战盘 · 废弃锅炉房</div>
+      <div id='board'>
+        <!-- 目标格标记与范围预告(意图全公开) -->
+        <div class='mark atk' style='grid-area:2 / 3' title='齿轮犬·甲 扑咬此格:9 伤害并突进'><b>击 9</b></div>
+        <div class='mark atk' style='grid-area:3 / 3' title='蒸汽傀儡 重锤此格:14 伤害,击退 2 格'><b>击14 退2</b></div>
+        <div class='mark atk' style='grid-area:4 / 2' title='齿轮犬·乙 撕咬此格:8 伤害'><b>击 8</b></div>
+        <div class='mark area' style='grid-area:3 / 4' title='锅炉傀儡 蓄压中:下回合蒸汽爆发覆盖此区域'></div>
+        <div class='mark area' style='grid-area:3 / 5'></div>
+        <div class='mark area' style='grid-area:3 / 6'></div>
+        <div class='mark area' style='grid-area:4 / 4'></div>
+        <div class='mark area' style='grid-area:4 / 5' title='锅炉傀儡 蓄压中:下回合蒸汽爆发 12,覆盖 3×3'><b>爆发12<br>下回合</b></div>
+        <div class='mark area' style='grid-area:4 / 6'></div>
+        <div class='mark area' style='grid-area:5 / 4'></div>
+        <div class='mark area' style='grid-area:5 / 5'></div>
+        <div class='mark area' style='grid-area:5 / 6'></div>
+        <div class='mark self' style='grid-area:4 / 8' title='锈蚀守卫:铁壁,自身获得护盾 8'><b>盾 8</b></div>
+        <div class='aframe' style='grid-area:3 / 2'></div>
+
+        <!-- 我方单位 -->
+        <div class='unit ally' data-unit='u-shd' style='grid-area:2 / 2' title='活塞·盾卫 · HP 37/40 · 速 7 · 护甲 6'>
+          <div class='sp sp-shd'></div>
+          <div class='u-hp'><i style='width:92%'></i></div><b class='u-nm'>盾卫</b>
+        </div>
+        <div class='unit ally' data-unit='u-app' style='grid-area:3 / 2' title='钟表匠学徒 · HP 28/34 · 速 6 · 行动中'>
+          <div class='u-turn'>行动中 ▸ 抽三选一</div>
+          <div class='sp sp-app'></div>
+          <div class='u-hp'><i style='width:82%'></i></div><b class='u-nm'>学徒</b>
+        </div>
+        <div class='unit ally' data-unit='u-can' style='grid-area:3 / 1' title='铜管·炮台 · HP 22/26 · 速 5 · 装填 1'>
+          <div class='sp sp-can'></div>
+          <div class='u-hp'><i style='width:85%'></i></div><b class='u-nm'>炮台</b>
+        </div>
+        <div class='unit ally' data-unit='u-sct' style='grid-area:4 / 1' title='发条·斥候 · HP 15/18 · 速 8 · 加速 1'>
+          <div class='sp sp-sct'></div>
+          <div class='u-hp'><i style='width:83%'></i></div><b class='u-nm'>斥候</b>
+        </div>
+
+        <!-- 敌方单位:头顶意图 + 对应目标格 -->
+        <div class='unit foe' data-unit='u-h1' style='grid-area:2 / 6' title='齿轮犬·甲 · HP 16/16 · 速 7 · 意图:扑咬 9(突进 1)'>
+          <div class='u-int'><span class='m'><i class='ic ic-atk'></i>扑咬 9</span><span class='s'>突进 1 → 目标格</span></div>
+          <div class='sp sp-hnd'></div>
+          <div class='u-hp'><i style='width:100%'></i></div><b class='u-nm'>犬·甲</b>
+        </div>
+        <div class='unit foe' data-unit='u-glm' style='grid-area:3 / 7' title='蒸汽傀儡 · HP 38/38 · 速 6 · 意图:重锤 14(击退 2)'>
+          <div class='u-int'><span class='m'><i class='ic ic-atk'></i>重锤 14</span><span class='s'>击退 2 格 → 目标格</span></div>
+          <div class='sp sp-glm'></div>
+          <div class='u-hp'><i style='width:100%'></i></div><b class='u-nm'>傀儡</b>
+        </div>
+        <div class='unit foe' data-unit='u-wrd' style='grid-area:4 / 8' title='锈蚀守卫 · HP 24/24 · 速 4 · 意图:铁壁(自身护盾 8)'>
+          <div class='u-int'><span class='m'><i class='ic ic-shd'></i>铁壁</span><span class='s'>自身护盾 8</span></div>
+          <div class='sp sp-wrd'></div>
+          <div class='u-hp'><i style='width:100%'></i></div><b class='u-nm'>守卫</b>
+        </div>
+        <div class='unit foe' data-unit='u-boi' style='grid-area:5 / 8' title='锅炉傀儡 · HP 30/30 · 速 4 · 蓄压中:下回合蒸汽爆发 12(3×3)'>
+          <div class='u-int'><span class='m'><i class='ic ic-gau'></i>蓄压</span><span class='s'>下回合 爆发 12 · 3×3</span></div>
+          <div class='sp sp-boi'></div>
+          <div class='u-hp'><i style='width:100%'></i></div><b class='u-nm'>锅炉</b>
+        </div>
+        <div class='unit foe' data-unit='u-h2' style='grid-area:5 / 7' title='齿轮犬·乙 · HP 9/16 · 速 3 · 意图:撕咬 8'>
+          <div class='u-int'><span class='m'><i class='ic ic-atk'></i>撕咬 8</span><span class='s'>→ 目标格</span></div>
+          <div class='sp sp-hnd'></div>
+          <div class='u-hp'><i style='width:56%'></i></div><b class='u-nm'>犬·乙</b>
+        </div>
+      </div>
+      <div class='pane-c'>8×6 战盘 · 悬停格子/单位高亮 ▏红色抖动格 = 敌方目标格,红色虚线框 = 范围预告(下回合),蓝色框 = 自身增益 ▏僚机损毁仅缺席至下个工匠节点,学徒倒下则整局失败</div>
+      <span class='gear-deco g1'></span><span class='gear-deco g2'></span>
+    </div>
+
+    <!-- 右侧文字 HUD -->
+    <aside id='hud'>
+      <div class='hsec pane'>
+        <h4>回合 / 行动<small>队列按速度排定</small></h4>
+        <div class='kv'><span>回合</span><b class='num'>第 3 轮 · 队列 5/9</b></div>
+        <div class='kv'><span>当前行动</span><b>钟表匠学徒 <span class='num' style='color:var(--dim)'>速 6</span></b></div>
+        <div class='kv'><span>随后</span><b>发条·斥候 → 齿轮犬·甲</b></div>
+        <div class='kv'><span>节点</span><b>第 2 幕 6/17 · 战斗(精英)</b></div>
+        <div class='kv save'><span>存档</span><b>✓ 节点级自动保存</b></div>
+        <p class='hint'>敌方行动<b>全部公开</b>:看意图 → 排队列 → 打一张。时序牌可改写次序。</p>
+      </div>
+
+      <div class='hsec pane'>
+        <h4>单位状态<small>悬停联动棋盘与队列</small></h4>
+        <div class='cols2'>
+          <div>
+            <div class='colh'>我方(4)</div>
+            <div class='hud-row a' data-unit='u-app'><span class='dot' style='background:#46c8bd'></span><span class='nm'>钟表匠学徒<small>行动中 · 抽三选一</small></span><span class='bar'><i style='width:82%'></i></span><span class='hpnum num'>28/34</span></div>
+            <div class='hud-row a' data-unit='u-shd'><span class='dot' style='background:#e6cc53'></span><span class='nm'>活塞·盾卫<small>护甲 6</small></span><span class='bar'><i style='width:92%'></i></span><span class='hpnum num'>37/40</span></div>
+            <div class='hud-row a' data-unit='u-can'><span class='dot' style='background:#e39a3b'></span><span class='nm'>铜管·炮台<small>装填 1</small></span><span class='bar'><i style='width:85%'></i></span><span class='hpnum num'>22/26</span></div>
+            <div class='hud-row a' data-unit='u-sct'><span class='dot' style='background:#8fca55'></span><span class='nm'>发条·斥候<small>加速 1(«)</small></span><span class='bar'><i style='width:83%'></i></span><span class='hpnum num'>15/18</span></div>
+          </div>
+          <div>
+            <div class='colh'>敌方(5)</div>
+            <div class='hud-row e' data-unit='u-glm'><span class='dot' style='background:#5b544b'></span><span class='nm'>蒸汽傀儡<small class='it'>意图:重锤 14 退 2</small></span><span class='bar'><i style='width:100%'></i></span><span class='hpnum num'>38/38</span></div>
+            <div class='hud-row e' data-unit='u-boi'><span class='dot' style='background:#7c4630'></span><span class='nm'>锅炉傀儡<small class='it'>蓄压→爆发 12(3×3)</small></span><span class='bar'><i style='width:100%'></i></span><span class='hpnum num'>30/30</span></div>
+            <div class='hud-row e' data-unit='u-wrd'><span class='dot' style='background:#4e4841'></span><span class='nm'>锈蚀守卫<small class='df'>意图:铁壁 护盾 8</small></span><span class='bar'><i style='width:100%'></i></span><span class='hpnum num'>24/24</span></div>
+            <div class='hud-row e' data-unit='u-h1'><span class='dot' style='background:#9a5b38'></span><span class='nm'>齿轮犬·甲<small class='it'>意图:扑咬 9 突进</small></span><span class='bar'><i style='width:100%'></i></span><span class='hpnum num'>16/16</span></div>
+            <div class='hud-row e' data-unit='u-h2'><span class='dot' style='background:#9a5b38'></span><span class='nm'>齿轮犬·乙<small class='it'>意图:撕咬 8</small></span><span class='bar'><i style='width:56%'></i></span><span class='hpnum num'>9/16</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class='hsec pane'>
+        <h4>牌库 / 弃牌堆<small>按蓝图绑定 · 每副 6-10 张</small></h4>
+        <div class='deck-row cur'><span class='dn'>学徒牌库<small>共 8 张</small></span><span class='cnt'>牌堆 <b class='num'>4</b> · 弃牌 <b class='num'>1</b></span><span class='cur-tag'>翻开 3</span></div>
+        <div class='deck-row'><span class='dn'>活塞·盾卫蓝图<small>共 10 张</small></span><span class='cnt'>牌堆 <b class='num'>6</b> · 弃牌 <b class='num'>4</b></span></div>
+        <div class='deck-row'><span class='dn'>铜管·炮台蓝图<small>共 6 张</small></span><span class='cnt'>牌堆 <b class='num'>3</b> · 弃牌 <b class='num'>3</b></span></div>
+        <div class='deck-row'><span class='dn'>发条·斥候蓝图<small>共 7 张</small></span><span class='cnt'>牌堆 <b class='num'>5</b> · 弃牌 <b class='num'>2</b></span></div>
+      </div>
+
+      <div class='hsec pane'>
+        <h4>战斗日志</h4>
+        <ul class='log'>
+          <li><b>R2</b><em>学徒</em> 打出「上弦突击」:齿轮犬·乙 -9,<span class='qfx'>目标后退 1 格 · 延后一位</span></li>
+          <li><b>R2</b><em>发条·斥候</em> 打出「疾行」:<span class='qfx'>自己提前一位</span></li>
+          <li><b>R2</b>锅炉傀儡 被「校准齿轮」命中:<span class='qfx'>»延后一位</span></li>
+          <li><b>R2</b><em>活塞·盾卫</em> 打出「铆钉墙」:护甲 +6</li>
+          <li><b>R3</b>锅炉傀儡 蓄压 +1(下回合:蒸汽爆发 12)</li>
+          <li><b>R3</b>轮到 <em>钟表匠学徒</em>:从牌库翻开 3 张 ▾</li>
+        </ul>
+      </div>
+      <div class='hfoot'>意图全公开<i>·</i>落子无悔<i>·</i>难度 标准</div>
+    </aside>
+  </main>
+
+  <!-- 底部:抽三选一 -->
+  <footer id='drawpanel' class='pane'>
+    <div class='dp-head'>
+      <b>轮到:钟表匠学徒 — 抽三选一</b>
+      <span>从其牌库(共 8 张)翻开 3 张,打出 1 张,其余 2 张进入弃牌堆</span>
+      <span class='dp-hint'><u>时序词条</u>直接改写次序队列;检索词条作用于牌堆</span>
+    </div>
+    <div class='dp-body'>
+      <div class='dp-cards'>
+        <div class='card' title='点击预选(静态原型,无实际逻辑)'>
+          <div class='c-top'><span class='cost num'>1</span><span class='ctype t-atk'>攻击</span><span class='csrc'>学徒牌库</span></div>
+          <div class='cname'>上弦突击</div>
+          <div class='c-stat'><i class='ic ic-atk'></i><em>伤害</em><b class='num'>9</b><span>相邻 1 格敌人</span></div>
+          <div class='c-stat'><i class='ic ic-psh'></i><em>位移</em><span>目标后退 1 格</span></div>
+          <div class='c-stat'><i class='ic ic-tmg'></i><em>时序</em><span class='kw'>目标延后一位</span></div>
+          <div class='c-foot'>费用 1 ▏打出后进入弃牌堆</div>
+        </div>
+        <div class='card' title='点击预选(静态原型,无实际逻辑)'>
+          <div class='c-top'><span class='cost num'>2</span><span class='ctype t-atk'>攻击</span><span class='csrc'>学徒牌库</span></div>
+          <div class='cname'>校准齿轮</div>
+          <div class='c-stat'><i class='ic ic-atk'></i><em>伤害</em><b class='num'>13</b><span>直线上 3 格</span></div>
+          <div class='c-stat'><i class='ic ic-tmg'></i><em>时序</em><span class='kw'>命中后自己提前一位</span></div>
+          <div class='c-foot'>费用 2 ▏队列中「«」效果示例</div>
+        </div>
+        <div class='card' title='点击预选(静态原型,无实际逻辑)'>
+          <div class='c-top'><span class='cost num'>1</span><span class='ctype t-skl'>技能</span><span class='csrc'>学徒牌库</span></div>
+          <div class='cname'>废件回收</div>
+          <div class='c-stat'><i class='ic ic-shd'></i><em>效果</em><span>弃牌堆随机 2 张洗回牌堆</span></div>
+          <div class='c-stat'><i class='ic ic-tmg'></i><em>时序</em><span class='kw na'>—(无)</span></div>
+          <div class='c-foot'>费用 1 ▏检索类词条:净化牌库</div>
+        </div>
+      </div>
+      <div class='dp-side'>
+        <div class='dt'>学徒牌库 <b class='num'>8</b> 张当前分布</div>
+        <div class='pips'>
+          <span class='pip o'></span><span class='pip o'></span><span class='pip o'></span><span class='pip d'></span><span class='pip'></span><span class='pip'></span><span class='pip'></span><span class='pip'></span>
+        </div>
+        <div class='pip-leg'>翻开 3<i class='o'></i>弃牌 1<i class='d'></i>牌堆 4<i></i></div>
+        <div class='btnrow'>
+          <button class='btn primary' type='button'>打出所选</button>
+          <button class='btn' type='button'>跳过出场</button>
+        </div>
+        <div class='dp-note'>未选的 2 张将进入弃牌堆 ▏每蓝图独立牌库,换僚机即换整套牌 ▏本作无悔棋,出手前先看清意图</div>
+      </div>
+    </div>
+  </footer>
+
+  <div id='pagefoot'>战斗界面 · 静态原型 v2(粗像素) ▏布局与信息层级示意,悬停/预选高亮,无实际战斗逻辑</div>
+</div>
+
+<script>
+(function(){
+  /* ---- 棋盘 tile ---- */
+  var board = document.getElementById('board');
+  for (var y = 0; y < 6; y++) {
+    for (var x = 0; x < 8; x++) {
+      var t = document.createElement('div');
+      var cls = 'tile ' + (((x + y) % 2) ? 't1' : 't0');
+      if ((x * 7 + y * 13) % 11 === 0) cls += ' tr';
+      if ((x + y * 3) % 9 === 0) cls += ' bl';
+      t.className = cls;
+      t.style.gridArea = (y + 1) + ' / ' + (x + 1);
+      board.appendChild(t);
+    }
+  }
+
+  /* ---- 16 色色板 + 8×8 单位像素图(5px 大颗粒) ---- */
+  var PAL = {
+    '0':'#141008','1':'#241b11','2':'#3a2b1c','3':'#55422c','4':'#7a5c3a',
+    '5':'#c9a05a','6':'#b3a07c','7':'#9a5b38','8':'#6b3120','9':'#5b544b',
+    'A':'#8b95a2','B':'#bcd4e8','C':'#46c8bd','D':'#8fca55','E':'#ff5a3c','F':'#ecdcba'
+  };
+  var PIX = {
+    /* 学徒:蓝绿外套 + 黄铜风镜 + 胸口齿轮 */
+    app:['..0000..','.055550.','.0F55F0.','..0CC0..','.0C55C0.','.0CCCC0.','.02..20.','.00..00.'],
+    /* 发条·斥候:草绿 + 头顶发条钥匙 */
+    sct:['..0550..','.005500.','..0DD0..','..0330..','.0DDDD0.','.0DDDD00','.02..20.','.00..00.'],
+    /* 铜管·炮台:铜车身 + 右向炮管 */
+    can:['........','..0050..','..05500.','.0775000','.077770E','.0775000','..0000..','..9..9..'],
+    /* 活塞·盾卫:黄铜身 + 前置钢盾 */
+    shd:['..0000.0','..0550.A','.05550.A','.05550AA','.05550AA','.05550.A','..0000.0','........'],
+    /* 蒸汽傀儡:铁块 + 烟囱 + 红眼 */
+    glm:['.000000.','.229EE9.','.099990.','09999990','09955990','09999990','.099990.','..0..0..'],
+    /* 齿轮犬:锈红低身 + 肩齿轮 + 红眼(朝左) */
+    hnd:['........','.0..0000','0E077777','00757770','.0777770','.000000.','..0.0.0.','........'],
+    /* 锅炉傀儡:圆锅炉 + 压力表 + 炉火 */
+    boi:['...FF...','..0000..','.077770.','07755770','07777770','07777770','.077770.','.0E00E0.'],
+    /* 锈蚀守卫:铁塔 + 交叉撑 + 红缝眼 */
+    wrd:['..0000..','..0990..','.09EE90.','.093390.','.099990.','.093390.','.099990.','.000000.']
+  };
+  var PX = 5;
+  Array.prototype.forEach.call(document.querySelectorAll('.sp'), function(sp){
+    var key = null;
+    for (var k in PIX) { if (sp.classList.contains('sp-' + k)) { key = k; break; } }
+    if (!key) return;
+    PIX[key].forEach(function(row, r){
+      for (var c = 0; c < row.length; c++) {
+        var ch = row.charAt(c);
+        if (ch === '.') continue;
+        var d = document.createElement('div');
+        d.className = 'px';
+        d.style.left = (c * PX) + 'px';
+        d.style.top = (r * PX) + 'px';
+        d.style.background = PAL[ch];
+        sp.appendChild(d);
+      }
+    });
+  });
+
+  /* ---- 悬停联动 + 卡牌预选 ---- */
+  function all(sel){ return Array.prototype.slice.call(document.querySelectorAll(sel)); }
+  function bindLink(sel){
+    all(sel).forEach(function(el){
+      el.addEventListener('mouseenter', function(){
+        var id = el.getAttribute('data-unit');
+        if (!id) return;
+        all('[data-unit="' + id + '"]').forEach(function(n){ n.classList.add('linked'); });
+      });
+      el.addEventListener('mouseleave', function(){
+        all('.linked').forEach(function(n){ n.classList.remove('linked'); });
+      });
+    });
+  }
+  bindLink('.qs'); bindLink('.unit'); bindLink('.hud-row');
+  all('.card').forEach(function(c){
+    c.addEventListener('click', function(){
+      all('.card').forEach(function(o){ o.classList.remove('picked'); });
+      c.classList.add('picked');
+    });
+  });
+})();
+</script>
+</body>
+</html>
