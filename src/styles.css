@@ -177,6 +177,156 @@ canvas.board {
   color: var(--muted);
 }
 
+/* 次序队列 */
+.queue {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  counter-reset: queue;
+}
+
+.queue-item {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px 5px 26px;
+  border: 1px solid var(--line);
+  background: #17141c;
+  font-size: 13px;
+  counter-increment: queue;
+}
+
+.queue-item::before {
+  content: counter(queue);
+  position: absolute;
+  left: 8px;
+  color: var(--muted);
+}
+
+.queue-player {
+  border-left: 3px solid var(--brass);
+}
+
+.queue-enemy {
+  border-left: 3px solid var(--danger);
+}
+
+.queue-item-active {
+  border-color: var(--brass-light);
+  background: #241c10;
+  color: var(--brass-light);
+}
+
+.queue-name {
+  white-space: nowrap;
+}
+
+.queue-hp {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.queue-item-active .queue-hp {
+  color: var(--paper);
+}
+
+.queue-intent {
+  display: block;
+  flex: 1 0 100%;
+  font-size: 11px;
+  color: #e08a8a;
+}
+
+.intent {
+  color: #e08a8a;
+  text-align: right;
+}
+
+/* 技能栏 */
+.skill-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1 1 100%;
+}
+
+.btn-skill {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 12px;
+  min-width: 132px;
+  text-align: left;
+}
+
+.skill-name {
+  color: var(--brass-light);
+  letter-spacing: 1px;
+}
+
+.skill-desc {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.btn-skill-active {
+  border-color: var(--brass-light);
+  background: #2a1f10;
+  box-shadow: 0 0 0 1px var(--brass-light) inset;
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.btn:disabled:hover {
+  border-color: var(--brass-dark);
+  color: var(--paper);
+}
+
+/* 胜负遮罩 */
+.outcome {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(12, 10, 14, 0.82);
+  z-index: 10;
+}
+
+.outcome[hidden] {
+  display: none;
+}
+
+.outcome-card {
+  padding: 28px 34px;
+  border: 2px solid var(--brass);
+  background: var(--panel-2);
+  text-align: center;
+  max-width: 420px;
+}
+
+.outcome-title {
+  margin: 0 0 10px;
+  font-size: 24px;
+  letter-spacing: 4px;
+  color: var(--brass-light);
+}
+
+.outcome-text {
+  margin: 0 0 18px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
 /* 底栏 */
 .hud-bottom {
   position: relative;

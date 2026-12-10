@@ -2,24 +2,75 @@ import type { Vec2 } from './grid';
 
 export type Team = 'player' | 'enemy';
 
+/**
+ * M1 的技能是固定几招（M2 换成「每个蓝图自带牌库、轮到时抽三选一」）。
+ * id 只是数据键，具体数值与文案在 battle/skills.ts 的表里。
+ */
+export type SkillId = 'strike' | 'shove' | 'repair' | 'bolt' | 'bite' | 'claw' | 'ram';
+
+/** 技能打谁：enemy=敌对单位，ally=友方单位（不含自己）。 */
+export type TargetKind = 'enemy' | 'ally';
+
+export interface SkillDef {
+  id: SkillId;
+  name: string;
+  desc: string;
+  /** 曼哈顿距离上限（目标所在格算 1）。 */
+  range: number;
+  target: TargetKind;
+  damage: number;
+  heal: number;
+  /** 命中后沿「攻击者 → 目标」方向推开的格数；撞到边界或单位就停在原处。 */
+  push: number;
+}
+
+/**
+ * 敌方公开意图（设计文档 Q15 全公开）：打谁、用什么、打算站到哪、够不够得着。
+ * 任何状态变化后都会重算，所以画面上的预告始终和真结算一致。
+ */
+export interface EnemyIntent {
+  skill: SkillId;
+  targetUnitId: string;
+  /** 规划出的落点（移动结束后站这里）。 */
+  plannedTile: Vec2;
+  /** 站到落点后是否真能打中；false 表示这次行动只是空走。 */
+  willHit: boolean;
+}
+
 export interface UnitState {
   id: string;
   name: string;
   team: Team;
-  /** 蓝图 id：局内成长（牌组）与局外解锁都挂在蓝图这一层。 */
+  /** 蓝图 id：M2 起牌库挂在蓝图上。 */
   blueprint: string;
   pos: Vec2;
   hp: number;
   maxHp: number;
+  /** 速度：决定次序队列里的先后。 */
+  speed: number;
   moveRange: number;
-  /** M0 的极简行动标记：本回合是否已行动。M1 会被次序队列取代。 */
-  acted: boolean;
+  /** 固定技能表；我方每单位 3 招，敌方按行为表给 1 招。 */
+  skills: SkillId[];
+  /** 本次激活内是否已经移动过（移动不结束行动，出招/待机才结束）。 */
+  moved: boolean;
+  /** 仅敌方有。 */
+  intent?: EnemyIntent;
 }
 
 export interface BattleState {
   version: typeof STATE_VERSION;
+  /** 轮次。 */
   turn: number;
+  /** 本轮剩余的行动顺序（单位 id），queue[0] 是当前行动者。 */
+  queue: string[];
   units: UnitState[];
 }
 
-export const STATE_VERSION = 1;
+/** ongoing=还能打；victory=敌人全灭；defeat=主角倒下或全队覆灭。 */
+export type Outcome = 'ongoing' | 'victory' | 'defeat';
+
+/** 主角：他一倒，整局就失败（设计文档 Q18）。 */
+export const PROTAGONIST_ID = 'u-apprentice';
+
+/** 状态版本：M1 改了单位与战斗状态的结构，旧档（v1）一律视为不兼容。 */
+export const STATE_VERSION = 2;

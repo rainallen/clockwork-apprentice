@@ -1,14 +1,27 @@
 import { BOARD_H, BOARD_W, type Vec2 } from '../core/grid';
 import type { BattleState, UnitState } from '../core/types';
+import { isAlive } from '../battle/skills';
 import { PALETTE } from './palette';
 import { BOARD_PX_H, BOARD_PX_W, TILE } from './viewport';
 
 export interface RenderView {
   hover: Vec2 | null;
+  /** 当前行动单位（画高亮框）。 */
+  activeUnitId: string | null;
+  /** 侧栏正在看的单位（画选中边框）。 */
   selectedUnitId: string | null;
+  /** 可移动的格子。 */
   reachable: ReadonlySet<string>;
-  /** 单位 id → 绘制偏移（世界像素），用于移动补间；只影响画面不改状态。 */
+  /** 已选技能的可打格子。 */
+  targets: ReadonlySet<string>;
+  /** 敌方意图的落点（他打算站到这）。 */
+  intentTiles: ReadonlySet<string>;
+  /** 被敌方瞄准的单位所在格。 */
+  intentTargets: ReadonlySet<string>;
+  /** 单位 id → 绘制偏移（世界像素），用于位移补间；只影响画面不改状态。 */
   offsets: ReadonlyMap<string, Vec2>;
+  /** 单位 id → 受击闪白强度（0..1）。 */
+  flashes: ReadonlyMap<string, number>;
 }
 
 export function renderBoard(ctx: CanvasRenderingContext2D, state: BattleState, view: RenderView): void {
@@ -18,9 +31,15 @@ export function renderBoard(ctx: CanvasRenderingContext2D, state: BattleState, v
 
   drawFloor(ctx);
   drawReachable(ctx, view);
+  drawTargets(ctx, view);
+  drawIntentTiles(ctx, view);
   drawHover(ctx, view);
 
-  for (const unit of state.units) drawUnit(ctx, unit, view);
+  for (const unit of state.units) {
+    if (isAlive(unit)) drawUnit(ctx, unit, view);
+  }
+
+  drawIntentMarks(ctx, view);
   drawFrame(ctx);
 }
 
@@ -47,13 +66,33 @@ function drawReachable(ctx: CanvasRenderingContext2D, view: RenderView): void {
   ctx.fillStyle = 'rgba(229, 185, 92, 0.16)';
   ctx.strokeStyle = 'rgba(229, 185, 92, 0.55)';
   ctx.lineWidth = 1;
-  for (const key of view.reachable) {
-    const [xText, yText] = key.split(',');
-    const x = Number(xText);
-    const y = Number(yText);
+  forEachTile(view.reachable, (x, y) => {
     ctx.fillRect(x * TILE + 1, y * TILE + 1, TILE - 2, TILE - 2);
     ctx.strokeRect(x * TILE + 1.5, y * TILE + 1.5, TILE - 3, TILE - 3);
-  }
+  });
+}
+
+function drawTargets(ctx: CanvasRenderingContext2D, view: RenderView): void {
+  if (view.targets.size === 0) return;
+  ctx.fillStyle = 'rgba(163, 36, 42, 0.26)';
+  ctx.strokeStyle = 'rgba(224, 138, 138, 0.9)';
+  ctx.lineWidth = 2;
+  forEachTile(view.targets, (x, y) => {
+    ctx.fillRect(x * TILE + 1, y * TILE + 1, TILE - 2, TILE - 2);
+    ctx.strokeRect(x * TILE + 2, y * TILE + 2, TILE - 4, TILE - 4);
+  });
+}
+
+function drawIntentTiles(ctx: CanvasRenderingContext2D, view: RenderView): void {
+  if (view.intentTiles.size === 0) return;
+  ctx.save();
+  ctx.setLineDash([3, 3]);
+  ctx.strokeStyle = 'rgba(197, 106, 55, 0.75)';
+  ctx.lineWidth = 1;
+  forEachTile(view.intentTiles, (x, y) => {
+    ctx.strokeRect(x * TILE + 0.5, y * TILE + 0.5, TILE - 1, TILE - 1);
+  });
+  ctx.restore();
 }
 
 function drawHover(ctx: CanvasRenderingContext2D, view: RenderView): void {
@@ -67,16 +106,18 @@ function drawUnit(ctx: CanvasRenderingContext2D, unit: UnitState, view: RenderVi
   const offset = view.offsets.get(unit.id);
   const baseX = Math.round(unit.pos.x * TILE + (offset?.x ?? 0));
   const baseY = Math.round(unit.pos.y * TILE + (offset?.y ?? 0));
-  const selected = view.selectedUnitId === unit.id;
+  const isActive = view.activeUnitId === unit.id;
+  const isSelected = view.selectedUnitId === unit.id;
 
-  if (selected) {
+  if (isSelected) {
     ctx.strokeStyle = PALETTE.brassLight;
     ctx.lineWidth = 2;
     ctx.strokeRect(baseX + 1, baseY + 1, TILE - 2, TILE - 2);
   }
 
+  const dim = unit.team === 'player' && unit.moved && !isActive;
   ctx.save();
-  if (unit.team === 'player' && unit.acted) ctx.globalAlpha = 0.45;
+  if (dim) ctx.globalAlpha = 0.5;
 
   // 影子 + 身体（22×22，落在格子正中）
   const bodyX = baseX + 5;
@@ -89,6 +130,53 @@ function drawUnit(ctx: CanvasRenderingContext2D, unit: UnitState, view: RenderVi
 
   drawHpBar(ctx, unit, bodyX, bodyY + 24);
   ctx.restore();
+
+  if (isActive) drawActiveBrackets(ctx, baseX, baseY);
+
+  const flash = view.flashes.get(unit.id) ?? 0;
+  if (flash > 0) {
+    ctx.fillStyle = `rgba(232, 220, 192, ${(flash * 0.65).toFixed(3)})`;
+    ctx.fillRect(baseX + 2, baseY + 2, TILE - 4, TILE - 4);
+  }
+}
+
+/** 四角小括号标记「现在轮到他」。 */
+function drawActiveBrackets(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  const arm = 7;
+  ctx.fillStyle = PALETTE.glow;
+  ctx.fillRect(x, y, arm, 2);
+  ctx.fillRect(x, y, 2, arm);
+  ctx.fillRect(x + TILE - arm, y, arm, 2);
+  ctx.fillRect(x + TILE - 2, y, 2, arm);
+  ctx.fillRect(x, y + TILE - 2, arm, 2);
+  ctx.fillRect(x, y + TILE - arm, 2, arm);
+  ctx.fillRect(x + TILE - arm, y + TILE - 2, arm, 2);
+  ctx.fillRect(x + TILE - 2, y + TILE - arm, 2, arm);
+}
+
+/** 被瞄准的单位头顶画一个向下的红色三角。 */
+function drawIntentMarks(ctx: CanvasRenderingContext2D, view: RenderView): void {
+  if (view.intentTargets.size === 0) return;
+  ctx.fillStyle = PALETTE.blood;
+  forEachTile(view.intentTargets, (x, y) => {
+    const cx = x * TILE + TILE / 2;
+    const top = y * TILE + 1;
+    ctx.beginPath();
+    ctx.moveTo(cx - 4, top);
+    ctx.lineTo(cx + 4, top);
+    ctx.lineTo(cx, top + 6);
+    ctx.closePath();
+    ctx.fill();
+  });
+}
+
+function forEachTile(tiles: ReadonlySet<string>, visit: (x: number, y: number) => void): void {
+  for (const key of tiles) {
+    const [xText, yText] = key.split(',');
+    const x = Number(xText);
+    const y = Number(yText);
+    if (Number.isInteger(x) && Number.isInteger(y)) visit(x, y);
+  }
 }
 
 /** 齿轮形：黄铜方身 + 四向齿 + 钢芯。 */

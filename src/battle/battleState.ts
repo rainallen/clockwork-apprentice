@@ -1,5 +1,7 @@
 import { vec, type Vec2 } from '../core/grid';
-import { STATE_VERSION, type BattleState, type Team, type UnitState } from '../core/types';
+import { STATE_VERSION, type BattleState, type SkillId, type Team, type UnitState } from '../core/types';
+import { refreshIntents } from './enemyAI';
+import { startRound } from './queue';
 
 interface UnitSeed {
   id: string;
@@ -9,23 +11,104 @@ interface UnitSeed {
   x: number;
   y: number;
   hp: number;
+  speed: number;
   moveRange: number;
+  skills: SkillId[];
 }
 
 /**
- * M0 的固定开局阵容：主角 + 2 台发条僚机 vs 4 只机械虫。
+ * M1 的固定开局阵容：主角 + 2 台发条僚机 vs 4 只机械造物。
+ * 我方每单位 3 招；敌方按行为表各带 1 招（风险 8：简单启发式，不做搜索式 AI）。
  * M2 之后蓝图与牌库接上，这套种子会被「蓝图 + 拼装结果」取代。
  */
 const SEEDS: readonly UnitSeed[] = [
-  { id: 'u-apprentice', name: '钟表学徒', team: 'player', blueprint: 'apprentice', x: 1, y: 2, hp: 26, moveRange: 4 },
-  { id: 'u-gearling', name: '齿轮崽', team: 'player', blueprint: 'gearling', x: 2, y: 3, hp: 18, moveRange: 3 },
-  { id: 'u-sentry', name: '发条哨兵', team: 'player', blueprint: 'sentry', x: 1, y: 4, hp: 22, moveRange: 2 },
-  { id: 'e-rustmite-a', name: '锈蚀虫', team: 'enemy', blueprint: 'rustmite', x: 6, y: 1, hp: 14, moveRange: 3 },
-  { id: 'e-rustmite-b', name: '锈蚀虫', team: 'enemy', blueprint: 'rustmite', x: 6, y: 3, hp: 14, moveRange: 3 },
-  { id: 'e-cograt-a', name: '齿轮鼠', team: 'enemy', blueprint: 'cograt', x: 7, y: 2, hp: 10, moveRange: 4 },
-  { id: 'e-boiler', name: '锅炉壳', team: 'enemy', blueprint: 'boiler', x: 7, y: 4, hp: 20, moveRange: 2 },
+  {
+    id: 'u-apprentice',
+    name: '钟表学徒',
+    team: 'player',
+    blueprint: 'apprentice',
+    x: 1,
+    y: 2,
+    hp: 26,
+    speed: 12,
+    moveRange: 4,
+    skills: ['strike', 'shove', 'repair'],
+  },
+  {
+    id: 'u-gearling',
+    name: '齿轮崽',
+    team: 'player',
+    blueprint: 'gearling',
+    x: 2,
+    y: 3,
+    hp: 18,
+    speed: 16,
+    moveRange: 3,
+    skills: ['strike', 'bolt', 'shove'],
+  },
+  {
+    id: 'u-sentry',
+    name: '发条哨兵',
+    team: 'player',
+    blueprint: 'sentry',
+    x: 1,
+    y: 4,
+    hp: 22,
+    speed: 8,
+    moveRange: 2,
+    skills: ['bolt', 'shove', 'repair'],
+  },
+  {
+    id: 'e-rustmite-a',
+    name: '锈蚀虫',
+    team: 'enemy',
+    blueprint: 'rustmite',
+    x: 6,
+    y: 1,
+    hp: 14,
+    speed: 10,
+    moveRange: 3,
+    skills: ['bite'],
+  },
+  {
+    id: 'e-rustmite-b',
+    name: '锈蚀虫',
+    team: 'enemy',
+    blueprint: 'rustmite',
+    x: 6,
+    y: 3,
+    hp: 14,
+    speed: 10,
+    moveRange: 3,
+    skills: ['bite'],
+  },
+  {
+    id: 'e-cograt-a',
+    name: '齿轮鼠',
+    team: 'enemy',
+    blueprint: 'cograt',
+    x: 7,
+    y: 2,
+    hp: 10,
+    speed: 18,
+    moveRange: 4,
+    skills: ['claw'],
+  },
+  {
+    id: 'e-boiler',
+    name: '锅炉壳',
+    team: 'enemy',
+    blueprint: 'boiler',
+    x: 7,
+    y: 4,
+    hp: 20,
+    speed: 6,
+    moveRange: 2,
+    skills: ['ram'],
+  },
 ];
 
+/** 建一局新战斗：排好第一轮队列，并算好敌方意图（开局就全公开）。 */
 export function createInitialBattle(): BattleState {
   const units: UnitState[] = SEEDS.map((seed) => ({
     id: seed.id,
@@ -35,37 +118,27 @@ export function createInitialBattle(): BattleState {
     pos: vec(seed.x, seed.y),
     hp: seed.hp,
     maxHp: seed.hp,
+    speed: seed.speed,
     moveRange: seed.moveRange,
-    acted: false,
+    skills: [...seed.skills],
+    moved: false,
   }));
-  return { version: STATE_VERSION, turn: 1, units };
+
+  const state: BattleState = { version: STATE_VERSION, turn: 0, queue: [], units };
+  startRound(state);
+  refreshIntents(state);
+  return state;
 }
 
 export function findUnit(state: BattleState, id: string): UnitState | undefined {
   return state.units.find((unit) => unit.id === id);
 }
 
-export function unitAt(state: BattleState, tile: Vec2): UnitState | undefined {
-  return state.units.find((unit) => unit.pos.x === tile.x && unit.pos.y === tile.y);
-}
-
+/** 直接改坐标（调用方负责验证可达性）。 */
 export function moveUnit(state: BattleState, id: string, to: Vec2): boolean {
   const unit = findUnit(state, id);
   if (!unit) return false;
   unit.pos = to;
+  unit.moved = true;
   return true;
-}
-
-/**
- * M0 的回合推进：清掉行动标记、回合 +1。
- * M1 会换成次序队列驱动（谁排到、谁行动），这里只是让「移动 → 结束回合 → 再移动」能跑通。
- */
-export function endPlayerTurn(state: BattleState): void {
-  for (const unit of state.units) unit.acted = false;
-  state.turn += 1;
-}
-
-export function actedCount(state: BattleState): { acted: number; total: number } {
-  const players = state.units.filter((unit) => unit.team === 'player');
-  return { acted: players.filter((unit) => unit.acted).length, total: players.length };
 }
