@@ -109,6 +109,7 @@ export class Game {
       onExport: () => this.exportSave(),
       onImport: (file) => void this.importSave(file),
       onNewRun: () => this.newRun(),
+      onOutcomeRestart: () => this.restartFromOutcome(),
       onToggleFeedback: (kind, on) => this.toggleFeedback(kind, on),
     });
     this.cardChoice = createCardChoice(root, {
@@ -651,8 +652,21 @@ export class Game {
     this.hud.notify('存档已导入');
   }
 
+  /** 底栏「新开一局」：战斗中会有进度损失，所以先问一句。 */
   private newRun(): void {
     if (!window.confirm('新开一局会覆盖当前自动存档，确定？')) return;
+    this.startFreshRun();
+  }
+
+  /**
+   * 结局横幅「再来一局」：这一局已经结束，没有可丢的进度，
+   * 直接开新局——不走 confirm，避免浏览器屏蔽重复对话框导致按钮看起来失灵。
+   */
+  private restartFromOutcome(): void {
+    this.startFreshRun();
+  }
+
+  private startFreshRun(): void {
     clearStorage();
     this.state = createInitialBattle();
     this.resetTransient();

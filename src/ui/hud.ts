@@ -7,6 +7,12 @@ export interface HudHandlers {
   onExport(): void;
   onImport(file: File): void;
   onNewRun(): void;
+  /**
+   * 结局横幅上的「再来一局」。
+   * 和底栏的「新开一局」分开：结局时已经没有进度可丢，不需要弹确认框
+   * （浏览器会静默屏蔽重复对话框，弹它等于让按钮失灵）。
+   */
+  onOutcomeRestart(): void;
   /** 反馈开关变化（音效 / 屏震 / 飘字）。 */
   onToggleFeedback(kind: keyof FeedbackPrefs, on: boolean): void;
 }
@@ -122,7 +128,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   bind('import', () => fileInput.click());
 
   const restartButton = root.querySelector<HTMLButtonElement>('[data-outcome-restart]');
-  restartButton?.addEventListener('click', handlers.onNewRun);
+  restartButton?.addEventListener('click', handlers.onOutcomeRestart);
 
   fileInput.addEventListener('change', () => {
     const file = fileInput.files?.[0];
