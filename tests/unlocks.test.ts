@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BLUEPRINTS, CARDS } from '../src/battle/blueprints';
+import { rewardPool } from '../src/meta/progression';
 import {
   createMeta,
   DEFAULT_UNLOCKED,
@@ -79,10 +80,16 @@ describe('unlockEntries', () => {
     }
   });
 
-  it('已解锁项 unlocked:true；点数够 affordable:true、不够 false', () => {
+  it('点数够 affordable:true、不够 false；卡池内的牌默认就算已解锁', () => {
     const poor = createMeta(); // 0 点
-    expect(unlockEntries(poor).every((entry) => entry.unlocked === false)).toBe(true);
-    expect(unlockEntries(poor).every((entry) => entry.affordable === false)).toBe(true);
+    // M4 语义变更：卡池 = 已解锁蓝图的起步牌 ∪ 显式解锁的卡。
+    // 默认蓝图（apprentice/gearling）的牌天然在池里，标 unlocked 防止浪费点数。
+    const poorEntries = unlockEntries(poor);
+    for (const entry of poorEntries) {
+      if (entry.kind === 'blueprint') expect(entry.unlocked).toBe(false);
+      else expect(entry.unlocked).toBe(rewardPool(poor).includes(entry.id));
+    }
+    expect(poorEntries.every((entry) => entry.affordable === false)).toBe(true);
 
     const rich = withPoints(100);
     expect(unlockEntries(rich).every((entry) => entry.affordable === true)).toBe(true);
@@ -94,9 +101,13 @@ describe('unlockEntries', () => {
       expect(entry.affordable).toBe(entry.kind === 'card');
     }
 
-    // 已解锁的卡牌在列表里 unlocked:true。
-    const unlocked = { ...rich, unlockedCards: ['wrench-strike'] };
-    const target = unlockEntries(unlocked).find((entry) => entry.id === 'wrench-strike');
+    // 不在默认卡池里的牌（sentry 独有的重锤砸击）默认 locked。
+    const heavy = unlockEntries(poor).find((entry) => entry.id === 'heavy-hammer');
+    expect(heavy?.unlocked).toBe(false);
+
+    // 显式解锁的卡牌标 unlocked:true。
+    const unlocked = { ...rich, unlockedCards: ['heavy-hammer'] };
+    const target = unlockEntries(unlocked).find((entry) => entry.id === 'heavy-hammer');
     expect(target?.unlocked).toBe(true);
   });
 });
@@ -122,13 +133,23 @@ describe('tryUnlock', () => {
 
   it('重复解锁：失败且 meta 不变', () => {
     const meta = withPoints(100);
-    const first = tryUnlock(meta, 'card', 'spark-shot');
+    // heavy-hammer 只在哨兵的起步牌里，默认卡池没有，第一次能买
+    const first = tryUnlock(meta, 'card', 'heavy-hammer');
     expect(first.ok).toBe(true);
 
-    const again = tryUnlock(first.meta, 'card', 'spark-shot');
+    const again = tryUnlock(first.meta, 'card', 'heavy-hammer');
     expect(again.ok).toBe(false);
     expect(again.meta).toBe(first.meta);
     expect(again.meta.points).toBe(90);
+  });
+
+  it('卡池里已有的牌（随默认蓝图来的）不卖：失败且 meta 不变', () => {
+    const meta = withPoints(100);
+    // spark-shot 在齿轮崽的起步牌里，默认就在卡池，单独解锁是浪费点数。
+    const result = tryUnlock(meta, 'card', 'spark-shot');
+    expect(result.ok).toBe(false);
+    expect(result.meta).toBe(meta);
+    expect(result.log).toContain('卡池');
   });
 
   it('点数不足：失败、说明差多少、meta 完全不变', () => {
@@ -201,10 +222,10 @@ describe('纯函数性', () => {
 
     expect(meta).toEqual(snapshot);
     // 数组也必须是新引用，不能与入参共享。
-    const success = tryUnlock(meta, 'card', 'spark-shot');
+    const success = tryUnlock(meta, 'card', 'heavy-hammer');
     expect(success.ok).toBe(true);
     expect(success.meta.unlockedCards).not.toBe(meta.unlockedCards);
-    expect(success.meta.unlockedCards).toEqual(['wrench-strike', 'spark-shot']);
+    expect(success.meta.unlockedCards).toEqual(['wrench-strike', 'heavy-hammer']);
     expect(meta.unlockedCards).toEqual(['wrench-strike']);
   });
 });

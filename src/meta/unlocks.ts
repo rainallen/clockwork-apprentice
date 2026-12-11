@@ -16,7 +16,7 @@
  *   （失败也给，避免连败毫无进展）。
  */
 
-import { BLUEPRINTS, CARDS } from '../battle/blueprints';
+import { BLUEPRINTS, blueprintDeck, CARDS } from '../battle/blueprints';
 
 /** 局外存档版本。不合法就整档拒绝（不静默迁移）。 */
 export const META_VERSION = 1;
@@ -91,7 +91,20 @@ export interface UnlockEntry {
 }
 
 /**
- * 可解锁项 = BLUEPRINTS 里未默认解锁的蓝图 + CARDS 里的全部卡牌。
+ * 卡池成员：已解锁蓝图的起步牌 ∪ 显式解锁的卡牌。
+ * 在卡池里的牌不需要再花钱解锁——所以它们在解锁列表里直接标「已解锁」。
+ */
+function cardsInPool(meta: MetaState): Set<string> {
+  const pool = new Set<string>();
+  for (const blueprintId of meta.unlockedBlueprints) {
+    for (const card of blueprintDeck(blueprintId)) pool.add(card.id);
+  }
+  for (const cardId of meta.unlockedCards) pool.add(cardId);
+  return pool;
+}
+
+/**
+ * 可解锁项 = BLUEPRINTS 里未默认解锁的蓝图 + CARDS 里**还不在卡池**的卡牌。
  * 顺序固定（蓝图在前、各自按内容表的键序），界面直接渲染即可。
  * affordable 只看点数够不够：已解锁项也照实给出，由界面决定要不要置灰。
  */
@@ -112,7 +125,7 @@ export function unlockEntries(meta: MetaState): UnlockEntry[] {
     });
   }
 
-  const ownedCards = new Set(meta.unlockedCards);
+  const pool = cardsInPool(meta);
   for (const card of Object.values(CARDS)) {
     const cost = unlockCost('card');
     entries.push({
@@ -120,7 +133,8 @@ export function unlockEntries(meta: MetaState): UnlockEntry[] {
       id: card.id,
       name: card.name,
       cost,
-      unlocked: ownedCards.has(card.id),
+      // 在卡池里 = 已经可获取，别让玩家花 10 点买已有的东西
+      unlocked: pool.has(card.id),
       affordable: meta.points >= cost,
     });
   }
@@ -159,6 +173,11 @@ export function tryUnlock(
 
   if (!isUnlockable(kind, id)) {
     return { ok: false, meta, log: `${name} 默认已解锁，无需购买` };
+  }
+
+  // 卡牌：已经在卡池里（随蓝图来的）也不卖，防止浪费点数
+  if (kind === 'card' && cardsInPool(meta).has(id)) {
+    return { ok: false, meta, log: `${name} 已随蓝图进入卡池，无需单独解锁` };
   }
 
   const cost = unlockCost(kind);

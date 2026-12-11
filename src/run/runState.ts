@@ -1,4 +1,4 @@
-﻿/**
+/**
  * M3 跑图：**局内状态与奖励结算**。
  *
  * 分工：地图生成在 run/mapGen.ts，事件内容在 run/events.ts，商店在 run/shop.ts，
@@ -359,20 +359,23 @@ function applyUpgradeCard(
 /**
  * 抽 n 张不重复的卡牌作为奖励候选（默认 3 张，等级都是 1）。
  * 每次调用 rngTick +1，随机源为 createRng(seed + rngTick)，同存档可复现。
- * n 大于卡表数量时返回全部卡牌。
+ * `pool` 限定可抽的卡（局外解锁的奖励池）；缺省时退回全部卡表。
+ * 池里的 id 不在 CARDS 里的会被过滤；池比请求数小则返回整池。
  */
-export function rollRewardCards(run: RunState, count = 3): CardInstance[] {
+export function rollRewardCards(run: RunState, count = 3, pool?: readonly string[]): CardInstance[] {
   run.rngTick += 1;
   const rng = createRng(run.seed + run.rngTick);
 
-  const pool = Object.keys(CARDS);
+  const source = pool
+    ? [...new Set(pool)].filter((id) => id in CARDS)
+    : Object.keys(CARDS);
   const request = Number.isFinite(count) ? Math.floor(count) : 0;
-  const target = Math.max(0, Math.min(request, pool.length));
+  const target = Math.max(0, Math.min(request, source.length));
 
   const picked: CardInstance[] = [];
   for (let i = 0; i < target; i += 1) {
-    const index = Math.min(Math.floor(rng() * pool.length), pool.length - 1);
-    const id = pool.splice(index, 1)[0];
+    const index = Math.min(Math.floor(rng() * source.length), source.length - 1);
+    const id = source.splice(index, 1)[0];
     if (id === undefined) break;
     picked.push(cardInstance(id, 1));
   }

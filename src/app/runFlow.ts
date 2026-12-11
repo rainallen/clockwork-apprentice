@@ -1,6 +1,7 @@
-﻿import { CARDS } from '../battle/blueprints';
+import { CARDS, BLUEPRINTS } from '../battle/blueprints';
 import { settleParty } from '../battle/battleState';
 import { cardDesc, cardLabel } from '../core/cards';
+import { PROTAGONIST_ID } from '../core/types';
 import { pickTerrainFor } from '../battle/terrain';
 import { drawEvent } from '../run/events';
 import {
@@ -23,12 +24,15 @@ import { createNodePanel, type NodePanel } from '../ui/nodePanel';
 import type { Game, GameOptions } from './game';
 import { clearRun, loadRun, saveRun } from './runStorage';
 import { loadMeta, saveMeta } from '../meta/metaStorage';
-import { filterPartyByUnlocks, settleRun } from '../meta/progression';
+import { filterPartyByUnlocks, rewardPool, settleRun, swapBlueprint } from '../meta/progression';
 import { createMetaView } from '../ui/metaView';
 import { tryUnlock } from '../meta/unlocks';
 
 /** 奖励牌默认加给主角（「加到哪个单位」留到 M4 做装配时再选）。 */
 const REWARD_UNIT = 'u-apprentice';
+/** 工匠服务定价：修补战损 / 换装蓝图（设计文档 Q18：重拼要花资源）。 */
+const CRAFTSMAN_REPAIR_COST = 20;
+const CRAFTSMAN_SWAP_COST = 15;
 
 /**
  * 跑图与战斗之间的接线层：
@@ -254,7 +258,7 @@ export function createRunFlow(root: HTMLElement): RunFlow {
         .map((unitId) => run.party.find((member) => member.unitId === unitId)?.unitId ?? unitId)
         .join('、');
       // 只在有战损时提示，避免每场都弹
-      pendingNote = `战损：${names} 缺席，到下一个工匠节点才能修好。`;
+      pendingNote = `战损：${names} 缺席，到工匠节点花 ${CRAFTSMAN_REPAIR_COST} 金可修好。`;
     }
 
     // 战斗给金币：不然商店与修补永远买不起（试玩反馈里的第一条）
@@ -266,7 +270,8 @@ export function createRunFlow(root: HTMLElement): RunFlow {
   }
 
   function offerReward(goldReward: number): void {
-    const cards = rollRewardCards(run, 3);
+    // 奖励池 = 已解锁蓝图起步牌 ∪ 显式解锁的卡（M4：卡池随解锁扩大）
+    const cards = rollRewardCards(run, 3, rewardPool(meta));
     if (cards.length === 0) {
       finishNode();
       return;
@@ -340,7 +345,8 @@ export function createRunFlow(root: HTMLElement): RunFlow {
 
   function startShop(): void {
     run.rngTick += 1;
-    renderShop(createShopOffer(run.seed, run.rngTick));
+    // 商店只卖卡池里的牌（和奖励同一条解锁规则）
+    renderShop(createShopOffer(run.seed, run.rngTick, rewardPool(meta)));
     save();
   }
 
@@ -402,21 +408,84 @@ export function createRunFlow(root: HTMLElement): RunFlow {
       unique.set(card.id, (unique.get(card.id) ?? 0) + 1);
     }
 
-    const actions = [...unique.entries()].slice(0, 6).map(([cardId, count]) => {
-      const def = CARDS[cardId];
-      return {
-        value: cardId,
-        label: `${def ? def.name : cardId} ×${count}`,
-        hint: def ? `升级后：${def.upgradedDesc ?? def.desc}` : '',
-      };
+    const actions: Array<{ value: string; label: string; hint?: string; disabled?: boolean }> = [];
+
+    // 修补战损：revive 所有缺席僚机（Q18：缺席到工匠节点，重拼要花资源）
+    const downedCount = run.party.filter((entry) => entry.downed === true).length;
+    actions.push({
+      value: 'repair',
+      label: `修补僚机 · ${CRAFTSMAN_REPAIR_COST} 金`,
+      hint:
+        downedCount === 0
+          ? '无人缺席，不需要修补'
+          : `修好缺席的 ${downedCount} 台僚机，全员归队`,
+      disabled: downedCount === 0 || run.gold < CRAFTSMAN_REPAIR_COST,
     });
-    actions.push({ value: 'skip', label: '暂时不升级', hint: '免费升级，下次再来就没了' });
+
+    // 换装：把僚机换成另一个已解锁蓝图（Q14：换蓝图 = 换整套牌，牌库重置是真实取舍）
+    for (const entry of run.party) {
+      if (entry.unitId === PROTAGONIST_ID) continue;
+      for (const blueprintId of meta.unlockedBlueprints) {
+        if (blueprintId === entry.blueprint) continue;
+        const blueprint = BLUEPRINTS[blueprintId];
+        if (!blueprint) continue;
+        actions.push({
+          value: `swap:${entry.unitId}:${blueprintId}`,
+          label: `${entry.unitId} 换装「${blueprint.name}」 · ${CRAFTSMAN_SWAP_COST} 金`,
+          hint: '替换蓝图并重置该僚机的牌库',
+          disabled: run.gold < CRAFTSMAN_SWAP_COST,
+        });
+      }
+    }
+
+    // 免费升级一张牌（原有服务）
+    for (const [cardId, count] of [...unique.entries()].slice(0, 6)) {
+      const def = CARDS[cardId];
+      actions.push({
+        value: cardId,
+        label: `免费升级：${def ? def.name : cardId} ×${count}`,
+        hint: def ? `升级后：${def.upgradedDesc ?? def.desc}` : '',
+      });
+    }
+
+    actions.push({ value: 'skip', label: '先不用工匠', hint: '升级与付费服务都放弃' });
 
     onValue = (value) => {
       if (value === 'skip') {
         finishNode();
         return;
       }
+
+      if (value === 'repair') {
+        const outcomes = applyEffects(run, [{ kind: 'gold', amount: -CRAFTSMAN_REPAIR_COST }]);
+        if (!outcomes.every((outcome) => outcome.ok)) {
+          showMessage('工匠', '金币不足，修不了。', () => finishNode());
+          return;
+        }
+        reviveAll(run);
+        save();
+        showMessage('工匠', `修好了 ${downedCount} 台僚机，全员归队。`, () => finishNode());
+        return;
+      }
+
+      if (value.startsWith('swap:')) {
+        const [, unitId, blueprintId] = value.split(':');
+        if (!unitId || !blueprintId) {
+          finishNode();
+          return;
+        }
+        const paid = applyEffects(run, [{ kind: 'gold', amount: -CRAFTSMAN_SWAP_COST }]);
+        if (!paid.every((outcome) => outcome.ok)) {
+          showMessage('工匠', '金币不足，换不了。', () => finishNode());
+          return;
+        }
+        const result = swapBlueprint(run, unitId, blueprintId);
+        save();
+        showMessage('工匠', result.log, () => finishNode());
+        return;
+      }
+
+      // 免费升级
       const card = owner.deck.find((candidate) => candidate.id === value && candidate.level === 1);
       if (!card) {
         finishNode();
@@ -428,8 +497,8 @@ export function createRunFlow(root: HTMLElement): RunFlow {
     };
 
     panel.show({
-      title: '工匠 · 免费升级一张牌',
-      text: '挑一张牌升到二级（伤害/治疗 +50%）。',
+      title: '工匠 · 修补 / 换装 / 升级',
+      text: '修补缺席的僚机、给僚机换一套蓝图，或免费升级一张牌。三者选一。',
       actions,
       variant: 'craftsman',
     });
@@ -438,14 +507,8 @@ export function createRunFlow(root: HTMLElement): RunFlow {
   // ---- 收尾 ----
 
   function finishNode(): void {
-    const finished = run.currentNodeId ? run.map.layers.flat().find((node) => node.id === run.currentNodeId) : undefined;
-    // 工匠节点：把缺席的僚机全部修好（M4 战损的唯一恢复点）
-    if (finished?.kind === 'craftsman') {
-      const sleeping = run.party.filter((member) => member.downed === true);
-      reviveAll(run);
-      if (sleeping.length > 0) pendingNote = `工匠修好了 ${sleeping.length} 台僚机，全员归队。`;
-    }
-
+    // 注意：工匠的修补/换装在面板里完成并自己收尾；这里不再自动复活——
+    // Q18 写明「重拼要花资源」，免费修好会让战损规则形同虚设。
     completeNode(run);
     save();
     if (isRunFinished(run)) {

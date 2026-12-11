@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CARDS } from '../src/battle/blueprints';
 import { createMeta, unlockCost, unlockEntries, type MetaState } from '../src/meta/unlocks';
+import { rewardPool } from '../src/meta/progression';
 import { createMetaView, type MetaView, type MetaViewHandlers } from '../src/ui/metaView';
 
 /** 给 meta 塞点数与进度，方便测「够 / 不够」与文案。 */
@@ -95,8 +96,10 @@ describe('局外解锁界面', () => {
 
   it('点数够的未解锁项：data-state=affordable、按钮可点、点击回传 (kind, id)', () => {
     const { root, view, onUnlock } = setup();
-    const cardId = Object.keys(CARDS)[0];
-    if (!cardId) throw new Error('卡表为空，无法测试');
+    // 挑一张不在默认卡池里的牌（随蓝图来的牌天然 owned，测不了 affordable）
+    const inPool = new Set(rewardPool(withPoints(0)));
+    const cardId = Object.keys(CARDS).find((id) => !inPool.has(id));
+    if (!cardId) throw new Error('默认卡池已包含全部卡牌，无法测试 affordable');
     view.show(withPoints(unlockCost('card')));
 
     const item = itemOf(root, cardId);

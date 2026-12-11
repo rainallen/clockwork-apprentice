@@ -30,16 +30,19 @@ export function priceOf(level: 1 | 2): number {
   return CARD_PRICE + (level === 2 ? UPGRADED_MARKUP : 0);
 }
 
-/** 按 seed+tick 生成 3 个商品（不重复）+ 一项修补服务。 */
-export function createShopOffer(seed: number, tick: number): ShopOffer {
-  const ids = Object.keys(CARDS);
+/**
+ * 按 seed+tick 生成 3 个商品（不重复）+ 一项修补服务。
+ * `pool` 限定可上架的卡（局外解锁的奖励池）；缺省时退回全部卡表。
+ */
+export function createShopOffer(seed: number, tick: number, pool?: readonly string[]): ShopOffer {
+  const ids = pool ? [...new Set(pool)].filter((id) => id in CARDS) : Object.keys(CARDS);
   const rng = createRng((seed + tick * 7919) >>> 0);
-  const pool = [...ids];
+  const stock = [...ids];
   const items: ShopItem[] = [];
 
-  for (let i = 0; i < 3 && pool.length > 0; i += 1) {
-    const index = Math.floor(rng() * pool.length) % pool.length;
-    const picked = pool.splice(index, 1)[0];
+  for (let i = 0; i < 3 && stock.length > 0; i += 1) {
+    const index = Math.floor(rng() * stock.length) % stock.length;
+    const picked = stock.splice(index, 1)[0];
     if (!picked) break;
     // 10% 概率卖升级版，贵一点，给「攒钱」一个理由
     const level: 1 | 2 = rng() < 0.1 ? 2 : 1;
