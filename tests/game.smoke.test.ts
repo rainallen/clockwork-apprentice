@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Game } from '../src/app/game';
-import { BOARD_PX_H, BOARD_PX_W, TILE } from '../src/render/viewport';
+import { SAVE_STORAGE_KEY } from '../src/app/keys';
+import { BOARD_PX_H, BOARD_PX_W } from '../src/render/viewport';
 
 /**
- * 冒烟测试：在 jsdom 里真的把 Game 装起来，走一遍「渲染 → 点击 → 敌方节拍」。
- * 单元测试管规则，这里只管接线（HUD 元素、事件、循环）有没有断。
+ * 冒烟测试：在 jsdom 里真的把 Game 装起来，走一遍「渲染 → 敌方节拍 → 抽三选一 → 放弃」。
+ * 单元测试管规则，这里只管接线（HUD 元素、卡牌面板、事件、循环）有没有断。
  */
 
 function makeContextStub(): CanvasRenderingContext2D {
@@ -66,13 +67,20 @@ function mount(): { root: HTMLElement; game: Game } {
   return { root, game };
 }
 
-function tileCenter(x: number, y: number): { clientX: number; clientY: number } {
-  return { clientX: x * TILE + TILE / 2, clientY: y * TILE + TILE / 2 };
+function save(): { queue: string[]; units: Array<{ id: string; pos: { x: number; y: number }; hp: number }> } {
+  return JSON.parse(localStorage.getItem(SAVE_STORAGE_KEY) ?? '{}') as {
+    queue: string[];
+    units: Array<{ id: string; pos: { x: number; y: number }; hp: number }>;
+  };
 }
 
-function tap(canvas: HTMLCanvasElement, x: number, y: number): void {
-  const { clientX, clientY } = tileCenter(x, y);
-  canvas.dispatchEvent(new MouseEvent('pointerdown', { clientX, clientY, bubbles: true }));
+/** 快进到轮到我方行动（队列首位是我方单位）。 */
+function advanceToPlayerTurn(): void {
+  for (let i = 0; i < 60; i += 1) {
+    const state = save();
+    if (state.queue?.[0]?.startsWith('u-')) return;
+    advance(1);
+  }
 }
 
 beforeEach(() => {
@@ -89,15 +97,48 @@ afterEach(() => {
 });
 
 describe('Game 冒烟', () => {
-  it('装起来就有完整的 HUD：次序队列 7 行、技能栏 3 个按钮、3 个反馈开关', () => {
+  it('装起来就有完整的 HUD：次序队列 7 行、3 个反馈开关、卡牌面板初始隐藏', () => {
     const { root, game } = mount();
     game.start();
 
     expect(root.querySelectorAll('.queue-item')).toHaveLength(7);
-    // 开局第一个行动者是齿轮鼠（速度 18），所以技能栏是空的
-    expect(root.querySelectorAll('[data-skill]')).toHaveLength(0);
     expect(root.querySelectorAll('[data-toggle]')).toHaveLength(3);
+    expect(root.querySelector('.card-choice')?.hasAttribute('hidden')).toBe(true);
     expect(root.querySelector('[data-turn]')?.textContent).toBe('1');
+  });
+
+  it('敌方会自己按节拍行动：齿轮鼠走位后队列推进', () => {
+    const { game } = mount();
+    game.start();
+
+    advance(6);
+
+    const state = save();
+    expect(state.queue).toBeDefined();
+    expect(state.queue[0]).not.toBe('e-cograt-a');
+    const cograt = state.units.find((unit) => unit.id === 'e-cograt-a');
+    expect(cograt?.pos.x).toBeLessThan(7);
+  });
+
+  it('轮到我方会弹出抽三选一，放弃后换人', () => {
+    const { root, game } = mount();
+    game.start();
+    advanceToPlayerTurn();
+
+    const activeId = save().queue[0];
+    expect(activeId?.startsWith('u-')).toBe(true);
+
+    // 面板亮出来，手里三张
+    const panel = root.querySelector('.card-choice');
+    expect(panel?.hasAttribute('hidden')).toBe(false);
+    expect(root.querySelectorAll('.card-item')).toHaveLength(3);
+
+    const skip = root.querySelector<HTMLButtonElement>('.card-skip');
+    expect(skip).not.toBeNull();
+    skip?.click();
+
+    const after = save();
+    expect(after.queue[0]).not.toBe(activeId);
   });
 
   it('关掉屏幕震动会立刻写进本地设置并回显', () => {
@@ -116,71 +157,9 @@ describe('Game 冒烟', () => {
     expect(raw).not.toBeNull();
     const prefs = JSON.parse(raw ?? '{}') as { shake?: boolean };
     expect(prefs.shake).toBe(false);
-    // 重新挂载后要从存档读回开关状态
+
     const remount = mount();
     const shake2 = remount.root.querySelector<HTMLInputElement>('[data-toggle="shake"]');
     expect(shake2?.checked).toBe(false);
-  });
-
-  it('敌方会自己按节拍行动：齿轮鼠走位后队列推进', () => {
-    const { game } = mount();
-    game.start();
-
-    advance(6); // 思考 0.4s + 移动 + 间隔，逐帧推过去
-
-    const save = JSON.parse(localStorage.getItem('clockwork-apprentice:save:v2') ?? 'null') as {
-      queue: string[];
-      units: Array<{ id: string; pos: { x: number; y: number } }>;
-    };
-    expect(save).not.toBeNull();
-    expect(save.queue[0]).not.toBe('e-cograt-a');
-    const cograt = save.units.find((unit) => unit.id === 'e-cograt-a');
-    expect(cograt?.pos.x).toBeLessThan(7); // 从 (7,2) 朝我方走过来了
-  });
-
-  it('轮到我方时可以点高亮格移动，移动后再点「待机」换人', () => {
-    const { root, game } = mount();
-    game.start();
-
-    // 先把敌方那一轮快进掉，直到轮到我方
-    for (let i = 0; i < 40; i += 1) {
-      const save = JSON.parse(localStorage.getItem('clockwork-apprentice:save:v2') ?? '{}') as {
-        queue?: string[];
-      };
-      if (save.queue?.[0]?.startsWith('u-')) break;
-      advance(1);
-    }
-
-    const canvas = root.querySelector<HTMLCanvasElement>('canvas.board');
-    expect(canvas).not.toBeNull();
-    if (!canvas) return;
-
-    expect(root.querySelectorAll('[data-skill]')).toHaveLength(3);
-
-    const before = JSON.parse(localStorage.getItem('clockwork-apprentice:save:v2') ?? '{}') as {
-      queue: string[];
-      units: Array<{ id: string; pos: { x: number; y: number } }>;
-    };
-    const activeId = before.queue[0];
-    const active = before.units.find((unit) => unit.id === activeId);
-    expect(active).toBeDefined();
-    if (!active) return;
-
-    // 点自己右边一格（我方起始站位右侧一定是空的），应当移动成功
-    tap(canvas, active.pos.x + 1, active.pos.y);
-    const afterMove = JSON.parse(localStorage.getItem('clockwork-apprentice:save:v2') ?? '{}') as {
-      units: Array<{ id: string; pos: { x: number; y: number } }>;
-    };
-    const moved = afterMove.units.find((unit) => unit.id === activeId);
-    expect(moved?.pos).toEqual({ x: active.pos.x + 1, y: active.pos.y });
-
-    const waitButton = root.querySelector<HTMLButtonElement>('[data-action="wait"]');
-    expect(waitButton).not.toBeNull();
-    waitButton?.click();
-
-    const afterWait = JSON.parse(localStorage.getItem('clockwork-apprentice:save:v2') ?? '{}') as {
-      queue: string[];
-    };
-    expect(afterWait.queue[0]).not.toBe(activeId);
   });
 });

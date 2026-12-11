@@ -1,8 +1,8 @@
 import type { FeedbackPrefs } from '../app/settings';
-import type { Outcome, SkillDef, SkillId, Team, UnitState } from '../core/types';
+import type { Outcome, Team, UnitState } from '../core/types';
 
 export interface HudHandlers {
-  onUseSkill(skillId: SkillId): void;
+  /** 放弃这次行动（抽到的牌全部弃掉）。 */
   onWait(): void;
   onExport(): void;
   onImport(file: File): void;
@@ -26,7 +26,8 @@ export interface Hud {
   setTurn(turn: number): void;
   setQueue(entries: readonly QueueEntry[]): void;
   setInspector(unit: UnitState | null): void;
-  setSkills(defs: readonly SkillDef[], selected: SkillId | null, enabled: boolean): void;
+  /** 牌库 / 弃牌堆 / 手牌数量（M2：我方行动靠牌，不再有固定技能栏）。 */
+  setPiles(counts: { deck: number; discard: number; hand: number }, enabled: boolean): void;
   setSaveTime(at: Date | null): void;
   notify(message: string): void;
   setOutcome(outcome: Outcome): void;
@@ -55,9 +56,9 @@ const TEMPLATE = `
     </aside>
   </main>
   <footer class="hud-bottom">
-    <div class="skill-bar" data-skills></div>
+    <div class="pile-bar" data-piles></div>
     <div class="hud-actions">
-      <button type="button" class="btn" data-action="wait">待机</button>
+      <button type="button" class="btn" data-action="wait">放弃行动</button>
       <button type="button" class="btn" data-action="export">导出存档</button>
       <button type="button" class="btn" data-action="import">导入存档</button>
       <button type="button" class="btn btn-danger" data-action="new-run">新开一局</button>
@@ -101,7 +102,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   const saveLabel = must<HTMLElement>(root, '[data-save]');
   const queueList = must<HTMLElement>(root, '[data-queue]');
   const inspector = must<HTMLElement>(root, '[data-inspector]');
-  const skillBar = must<HTMLElement>(root, '[data-skills]');
+  const pileBar = must<HTMLElement>(root, '[data-piles]');
   const toast = must<HTMLElement>(root, '[data-toast]');
   const fileInput = must<HTMLInputElement>(root, '[data-file]');
   const outcomePanel = must<HTMLElement>(root, '[data-outcome]');
@@ -184,25 +185,12 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
     setInspector(unit) {
       renderInspector(unit);
     },
-    setSkills(defs, selected, enabled) {
-      skillBar.innerHTML = defs
-        .map((def) => {
-          const classes = ['btn', 'btn-skill'];
-          if (def.id === selected) classes.push('btn-skill-active');
-          const disabled = enabled ? '' : ' disabled';
-          return `<button type="button" class="${classes.join(' ')}" data-skill="${def.id}"${disabled}>
-            <span class="skill-name">${def.name}</span>
-            <span class="skill-desc">${def.desc}</span>
-          </button>`;
-        })
-        .join('');
-
-      for (const button of skillBar.querySelectorAll<HTMLButtonElement>('[data-skill]')) {
-        button.addEventListener('click', () => {
-          const id = button.dataset.skill as SkillId | undefined;
-          if (id) handlers.onUseSkill(id);
-        });
-      }
+    setPiles(counts, enabled) {
+      pileBar.innerHTML = `
+        <span class="pile-chip${enabled ? '' : ' pile-chip-muted'}">牌库 <b>${counts.deck}</b></span>
+        <span class="pile-chip${enabled ? '' : ' pile-chip-muted'}">弃牌 <b>${counts.discard}</b></span>
+        <span class="pile-chip${enabled ? '' : ' pile-chip-muted'}">手牌 <b>${counts.hand}</b></span>
+      `;
     },
     setSaveTime(at) {
       saveLabel.textContent = at ? `自动存档：${formatTime(at)}` : '自动存档：失败';
@@ -242,7 +230,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
       curtainTimer = window.setTimeout(() => {
         curtain.hidden = true;
         curtain.classList.remove('curtain-play');
-      }, 620);
+      }, 700);
     },
   };
 }

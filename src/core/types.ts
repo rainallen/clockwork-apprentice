@@ -1,3 +1,4 @@
+import type { CardPiles } from './cards';
 import type { Vec2 } from './grid';
 
 export type Team = 'player' | 'enemy';
@@ -49,8 +50,14 @@ export interface UnitState {
   /** 速度：决定次序队列里的先后。 */
   speed: number;
   moveRange: number;
-  /** 固定技能表；我方每单位 3 招，敌方按行为表给 1 招。 */
-  skills: SkillId[];
+  /**
+   * 敌方行为表的固定技能（M1 的产物）。我方从 M2 起改成牌库，这里可以为空。
+   */
+  skills?: SkillId[];
+  /**
+   * 我方的牌库 / 弃牌堆 / 手牌（M2）。敌方不走卡牌，没有这个字段。
+   */
+  cards?: CardPiles;
   /** 本次激活内是否已经移动过（移动不结束行动，出招/待机才结束）。 */
   moved: boolean;
   /** 仅敌方有。 */
@@ -63,6 +70,13 @@ export interface BattleState {
   turn: number;
   /** 本轮剩余的行动顺序（单位 id），queue[0] 是当前行动者。 */
   queue: string[];
+  /**
+   * 洗牌用的递增值：每次「弃牌堆洗回牌库」都 +1，并拿 seed + 该值做随机源，
+   * 这样存档读回来能重现同一手牌，而不是每次读档换一手。
+   */
+  shuffleTick: number;
+  /** 每局的洗牌种子（新局随机一次）。 */
+  seed: number;
   units: UnitState[];
 }
 
@@ -72,5 +86,5 @@ export type Outcome = 'ongoing' | 'victory' | 'defeat';
 /** 主角：他一倒，整局就失败（设计文档 Q18）。 */
 export const PROTAGONIST_ID = 'u-apprentice';
 
-/** 状态版本：M1 改了单位与战斗状态的结构，旧档（v1）一律视为不兼容。 */
-export const STATE_VERSION = 2;
+/** 状态版本：M2 把单位牌库、洗牌种子写进存档，且 skills 变成可选。旧档一律不兼容。 */
+export const STATE_VERSION = 3;

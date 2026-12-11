@@ -143,7 +143,8 @@ export function applySkill(
   if (!attacker || !isAlive(attacker)) return fail('攻击者不在场上');
   const def = SKILLS[skillId];
   // 技能必须真的在这个单位的技能表里，防止 UI 层拼错 id 绕过限制。
-  if (!attacker.skills.includes(skillId)) return fail(`${attacker.name} 没有这招`);
+  // 我方从 M2 起走牌库，没有 skills 字段 —— 那种情况自然也没有这招。
+  if (!(attacker.skills ?? []).includes(skillId)) return fail(`${attacker.name} 没有这招`);
 
   const target = state.units.find((unit) => unit.id === targetUnitId);
   if (!target || !isAlive(target)) return fail('目标不在场上');

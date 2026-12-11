@@ -234,38 +234,126 @@ canvas.board {
   color: var(--paper);
 }
 
-/* 技能栏 */
-.skill-bar {
+/* 牌库信息（M2：我方行动靠牌，技能栏退役） */
+.pile-bar {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   flex: 1 1 100%;
 }
 
-.btn-skill {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 6px 12px;
-  min-width: 132px;
-  text-align: left;
+.pile-chip {
+  padding: 4px 10px;
+  border: 1px solid var(--brass-dark);
+  background: #17141c;
+  font-size: 12px;
+  color: var(--paper);
 }
 
-.skill-name {
+.pile-chip b {
   color: var(--brass-light);
+}
+
+.pile-chip-muted {
+  color: var(--muted);
+  border-color: var(--line);
+}
+
+/* 抽三选一 */
+.card-choice {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(12, 10, 14, 0.55);
+  z-index: 8;
+}
+
+.card-choice[hidden] {
+  display: none;
+}
+
+.card-choice-panel {
+  width: 100%;
+  max-width: 720px;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--brass);
+  background: var(--panel-2);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+}
+
+.card-choice-title {
+  margin: 0 0 12px;
+  font-size: 14px;
+  letter-spacing: 2px;
+  color: var(--brass);
+}
+
+.card-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.card-item {
+  min-width: 0;
+}
+
+.card-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--brass-dark);
+  background: #17141c;
+  color: var(--paper);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.card-btn:hover:not(:disabled) {
+  border-color: var(--brass-light);
+  background: #241c10;
+}
+
+.card-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.card-label {
+  color: var(--brass-light);
+  font-size: 14px;
   letter-spacing: 1px;
 }
 
-.skill-desc {
+.card-desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--paper);
+}
+
+.card-hint {
   font-size: 11px;
   color: var(--muted);
 }
 
-.btn-skill-active {
-  border-color: var(--brass-light);
-  background: #2a1f10;
-  box-shadow: 0 0 0 1px var(--brass-light) inset;
+.card-skip {
+  width: 100%;
+}
+
+@media (max-width: 620px) {
+  .card-list {
+    grid-template-columns: 1fr;
+  }
 }
 
 .btn:disabled {
@@ -411,7 +499,7 @@ canvas.board {
   color: var(--paper);
 }
 
-/* 回合帘幕：上下两条铁片扫过，不做全屏遮罩，不挡操作 */
+/* 回合帘幕：压暗一层 + 上下铁片，不做全屏遮罩，不挡操作 */
 .curtain {
   position: fixed;
   inset: 0;
@@ -432,9 +520,9 @@ canvas.board {
   position: absolute;
   left: 0;
   right: 0;
-  height: 3px;
+  height: 6px;
   background: var(--brass);
-  opacity: 0.75;
+  opacity: 0.9;
 }
 
 .curtain::before {
@@ -446,45 +534,70 @@ canvas.board {
 }
 
 .curtain span {
-  padding: 4px 14px;
-  border: 1px solid var(--brass-dark);
-  background: rgba(20, 17, 26, 0.9);
+  padding: 6px 18px;
+  border: 1px solid var(--brass);
+  background: rgba(20, 17, 26, 0.94);
   color: var(--brass-light);
-  font-size: 13px;
-  letter-spacing: 3px;
+  font-size: 15px;
+  letter-spacing: 4px;
+}
+
+.curtain-play {
+  animation: curtain-veil 700ms ease-out;
 }
 
 .curtain-play::before,
 .curtain-play::after {
-  animation: curtain-sweep 560ms ease-out;
+  animation: curtain-bar 700ms ease-out;
 }
 
 .curtain-play span {
-  animation: curtain-label 560ms ease-out;
+  animation: curtain-label 700ms ease-out;
 }
 
-@keyframes curtain-sweep {
-  from {
-    transform: scaleY(6);
-    opacity: 0;
+@keyframes curtain-veil {
+  0% {
+    background: rgba(12, 10, 14, 0.5);
   }
-  to {
-    transform: scaleY(1);
-    opacity: 0.75;
+  55% {
+    background: rgba(12, 10, 14, 0.2);
+  }
+  100% {
+    background: rgba(12, 10, 14, 0);
+  }
+}
+
+@keyframes curtain-bar {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.2;
+  }
+  25% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0.3;
   }
 }
 
 @keyframes curtain-label {
-  from {
+  0% {
     opacity: 0;
     transform: translateY(6px);
   }
-  30% {
+  18% {
     opacity: 1;
     transform: translateY(0);
   }
-  to {
+  70% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
     opacity: 0;
+    transform: translateY(-4px);
   }
 }
 

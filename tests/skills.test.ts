@@ -24,6 +24,12 @@ function setup(): BattleState {
   place('e-rustmite-b', 6, 0);
   place('e-cograt-a', 7, 0);
   place('e-boiler', 7, 5);
+
+  // M2 起我方走牌库，场上默认没有固定技能；这里单独测「技能内核」，
+  // 所以给三个我方单位显式装上 M1 的招式表。
+  findUnit(state, 'u-apprentice')!.skills = ['strike', 'shove', 'repair'];
+  findUnit(state, 'u-gearling')!.skills = ['strike', 'bolt', 'shove'];
+  findUnit(state, 'u-sentry')!.skills = ['bolt', 'shove', 'repair'];
   return state;
 }
 

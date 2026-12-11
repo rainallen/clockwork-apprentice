@@ -46,7 +46,7 @@ export function planEnemyAction(state: BattleState, enemyId: string): EnemyPlan 
 /** 伤害最高的那一招；同伤害按技能表顺序取第一个。 */
 function pickAttackSkill(enemy: UnitState) {
   let best: ReturnType<typeof skillDef> | null = null;
-  for (const id of enemy.skills) {
+  for (const id of enemy.skills ?? []) {
     const def = skillDef(id);
     if (def.target !== 'enemy') continue;
     if (!best || def.damage > best.damage) best = def;

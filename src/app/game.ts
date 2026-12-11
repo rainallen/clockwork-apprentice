@@ -1,11 +1,14 @@
-import { createInitialBattle, findUnit, moveUnit } from '../battle/battleState';
+import { createInitialBattle, findUnit } from '../battle/battleState';
+import { applyCard, cardDef, cardTiles } from '../battle/cards';
+import { createRng, discardHand, drawHand, pileCounts, playCard } from '../battle/deck';
 import { executeIntent, moveAlongPath, planEnemyAction, refreshIntents, warningTiles } from '../battle/enemyAI';
-import { reachableTiles } from '../battle/movement';
 import { activeUnit, finishActivation, outcome, pruneQueue } from '../battle/queue';
-import { applySkill, isAlive, skillDef, targetTiles } from '../battle/skills';
+import { isAlive, unitAt } from '../battle/skills';
 import { createSfx } from '../audio/sfx';
+import type { CardDef, CardInstance } from '../core/cards';
+import { cardDesc, cardLabel } from '../core/cards';
 import { tileKey, type Vec2 } from '../core/grid';
-import type { BattleState, Outcome, SkillId, UnitState } from '../core/types';
+import type { BattleState, Outcome, UnitState } from '../core/types';
 import { attachPointer } from '../input/pointer';
 import { renderBoard, type RenderView } from '../render/board';
 import { createFeedback } from '../render/feedback';
@@ -13,6 +16,7 @@ import { createParticles } from '../render/particles';
 import { createViewport, resizeViewport, TILE, type Viewport } from '../render/viewport';
 import { deserializeBattle, serializeBattle } from '../save/save';
 import { clearStorage, loadFromStorage, saveToStorage } from '../save/storage';
+import { createCardChoice, type CardChoice } from '../ui/cardChoice';
 import { createHud, type Hud, type QueueEntry } from '../ui/hud';
 import { FixedStepLoop } from './loop';
 import { loadFeedbackPrefs, saveFeedbackPrefs, type FeedbackPrefs } from './settings';
@@ -41,6 +45,23 @@ interface Beat {
   revealsOutcome?: boolean;
 }
 
+/** 空集合常量：renderBoard 只在有内容时才画，省一次分配。 */
+const EMPTY_TILES: ReadonlySet<string> = new Set<string>();
+
+/** 三选一面板里每张牌的目标提示。 */
+function hintFor(def: CardDef): string {
+  switch (def.target) {
+    case 'enemy':
+      return '点棋盘上的敌人';
+    case 'ally':
+      return '点一个友方单位';
+    case 'self':
+      return '对自己';
+    default:
+      return '直接打出';
+  }
+}
+
 /**
  * 唯一的装配点：状态、渲染、输入、HUD、存档在这里接起来。
  * 玩法状态只存在 this.state 里，渲染只读它，不反过来改。
@@ -54,8 +75,8 @@ export class Game {
   private hover: Vec2 | null = null;
   /** 侧栏正在看的单位（null=跟随当前行动者）。 */
   private inspectedUnitId: string | null = null;
-  private selectedSkill: SkillId | null = null;
-  private reachable: Set<string> = new Set();
+  /** 已经选中、还在等玩家点目标的那张牌。 */
+  private pendingCard: { def: CardDef; instance: CardInstance } | null = null;
   private targets: Set<string> = new Set();
   private animation: MoveAnimation | null = null;
   /** 出手前倾的临时位移（纯视觉，和移动补间一样只影响绘制）。 */
@@ -64,6 +85,7 @@ export class Game {
   private readonly feedback = createFeedback();
   private readonly particles = createParticles();
   private readonly sfx = createSfx();
+  private readonly cardChoice: CardChoice;
   private prefs: FeedbackPrefs = loadFeedbackPrefs();
   private beats: Beat[] = [];
   private beatTimer = 0;
@@ -80,12 +102,15 @@ export class Game {
 
   constructor(root: HTMLElement) {
     this.hud = createHud(root, {
-      onUseSkill: (id) => this.chooseSkill(id),
-      onWait: () => this.waitAction(),
+      onWait: () => this.skipAction(),
       onExport: () => this.exportSave(),
       onImport: (file) => void this.importSave(file),
       onNewRun: () => this.newRun(),
       onToggleFeedback: (kind, on) => this.toggleFeedback(kind, on),
+    });
+    this.cardChoice = createCardChoice(root, {
+      onPick: (index) => this.pickCard(index),
+      onSkip: () => this.skipAction(),
     });
     this.viewport = createViewport(this.hud.canvas);
     this.applyPrefs();
@@ -139,7 +164,7 @@ export class Game {
 
   private handleTap(tile: Vec2 | null): void {
     if (!tile) {
-      this.selectedSkill = null;
+      this.cancelPendingCard();
       this.inspectedUnitId = null;
       this.refresh();
       return;
@@ -157,80 +182,118 @@ export class Game {
       return;
     }
 
-    if (this.selectedSkill && clicked && this.targets.has(tileKey(tile))) {
-      this.castSkill(active, this.selectedSkill, clicked.id);
-      return;
-    }
-
-    this.selectedSkill = null;
-    if (!active.moved && this.reachable.has(tileKey(tile))) {
-      this.moveActive(active, tile);
-      return;
-    }
-
-    this.refresh();
-  }
-
-  private chooseSkill(skillId: SkillId): void {
-    const active = activeUnit(this.state);
-    if (outcome(this.state) !== 'ongoing' || !active || active.team !== 'player') {
-      this.hud.notify('现在不是你的行动');
-      return;
-    }
-    this.selectedSkill = skillId;
-    this.sfx.play('ui');
-    const targets = targetTiles(this.state, active.id, skillId);
-    if (targets.size === 0) {
-      this.hud.notify(`「${skillDef(skillId).name}」现在没有可打的目标`);
-    }
-    this.refresh();
-  }
-
-  private waitAction(): void {
-    const active = activeUnit(this.state);
-    if (outcome(this.state) !== 'ongoing' || !active || active.team !== 'player') return;
-    this.selectedSkill = null;
-    this.sfx.play('ui');
-    this.hud.notify(`${active.name} 待机`);
-    this.endActivation();
-  }
-
-  // ---- 行动结算 ----
-
-  private moveActive(unit: UnitState, to: Vec2): void {
-    this.animation = { unitId: unit.id, from: unit.pos, to, elapsed: 0 };
-    moveUnit(this.state, unit.id, to);
-    this.sfx.play('move');
-    // 走位会改变敌人的可达目标——意图必须立刻重算，预告才不骗人。
-    refreshIntents(this.state);
-    this.autosave();
-    this.refresh();
-  }
-
-  private castSkill(attacker: UnitState, skillId: SkillId, targetUnitId: string): void {
-    // 飘字要落在「被打中的那格」，推撞之后坐标会变，所以先记下来
-    const targetTile = findUnit(this.state, targetUnitId)?.pos;
-    const skill = skillDef(skillId);
-    const result = applySkill(this.state, attacker.id, skillId, targetUnitId);
-    this.selectedSkill = null;
-
-    if (!result.ok) {
-      this.hud.notify(result.log);
+    // 已选牌、在等目标：点合法格就结算，点别处取消并回到三选一
+    if (this.pendingCard) {
+      if (this.targets.has(tileKey(tile))) {
+        this.playCardAt(this.pendingCard, tile);
+        return;
+      }
+      this.cancelPendingCard();
       this.refresh();
       return;
     }
 
+    this.refresh();
+  }
+
+  /** 三选一里选一张：无目标牌直接打出，需要目标的进入「选目标」状态。 */
+  private pickCard(index: number): void {
+    const active = activeUnit(this.state);
+    if (outcome(this.state) !== 'ongoing' || !active || active.team !== 'player') return;
+    const piles = active.cards;
+    if (!piles) return;
+
+    const instance = piles.hand[index];
+    if (!instance) return;
+    const def = cardDef(instance.id);
+    if (!def) return;
+
+    this.sfx.play('ui');
+
+    if (def.target === 'none') {
+      this.playCardAt({ def, instance }, null);
+      return;
+    }
+
+    this.pendingCard = { def, instance };
+    this.targets = cardTiles(this.state, active.id, def);
+    this.cardChoice.hide();
+    if (this.targets.size === 0) {
+      this.hud.notify(`「${def.name}」现在没有合法目标`);
+    }
+    this.saveAndRefresh();
+  }
+
+  private cancelPendingCard(): void {
+    if (!this.pendingCard) return;
+    this.pendingCard = null;
+    this.targets = new Set();
+  }
+
+  // ---- 行动结算 ----
+
+  /** 打出这张牌：结算 → 弃牌 → 反馈 → 结束行动。tile 为空表示无目标牌。 */
+  private playCardAt(pending: { def: CardDef; instance: CardInstance }, tile: Vec2 | null): void {
+    const active = activeUnit(this.state);
+    if (!active || !active.cards) return;
+    const piles = active.cards;
+
+    // 飘字/闪白要用「被打中的那格」，推撞与突进之后坐标会变，所以先记下来
+    const targetId = tile ? unitAt(this.state, tile)?.id : undefined;
+    const targetTile = targetId ? findUnit(this.state, targetId)?.pos : (tile ?? undefined);
+
+    const result = applyCard(this.state, active.id, pending.def, pending.instance.level, tile);
+
+    if (!result.ok) {
+      // 多半是点错了目标：不消耗这张牌，回到三选一
+      this.hud.notify(result.log);
+      this.cancelPendingCard();
+      this.saveAndRefresh();
+      return;
+    }
+
+    // 选中的进弃牌堆，手里剩下的一起弃掉（抽三选一，不保留）
+    playCard(piles, pending.instance);
+    this.cancelPendingCard();
     this.hud.notify(result.log);
-    this.playHitFeedback(
-      attacker.id,
-      targetUnitId,
-      targetTile,
-      result.damage,
-      result.heal,
-      result.killed !== null,
-      false,
-      skill.damage,
-    );
+
+    if (result.move) {
+      const mover = findUnit(this.state, result.move.unitId);
+      if (mover) {
+        this.animation = { unitId: mover.id, from: result.move.from, to: result.move.to, elapsed: 0 };
+      }
+      this.sfx.play('move');
+    }
+
+    if (result.damage > 0 || result.heal > 0) {
+      this.playHitFeedback(
+        active.id,
+        targetId ?? active.id,
+        targetTile,
+        result.damage,
+        result.heal,
+        result.killed !== null,
+        false,
+        result.damage,
+      );
+    } else if (result.shifted > 0) {
+      this.sfx.play('turn');
+      this.hud.flashCurtain(pending.def.name);
+    } else {
+      this.sfx.play('ui');
+    }
+
+    this.endActivation();
+  }
+
+  /** 放弃这次行动：抽到的牌全部进弃牌堆。 */
+  private skipAction(): void {
+    const active = activeUnit(this.state);
+    if (outcome(this.state) !== 'ongoing' || !active || active.team !== 'player') return;
+    this.cancelPendingCard();
+    if (active.cards) discardHand(active.cards);
+    this.sfx.play('ui');
+    this.hud.notify(`${active.name} 放弃这次行动`);
     this.endActivation();
   }
 
@@ -303,21 +366,24 @@ export class Game {
     const active = activeUnit(this.state);
     const myTurn = current === 'ongoing' && active?.team === 'player';
 
-    this.reachable = new Set();
-    if (myTurn && active && !active.moved) {
-      this.reachable = reachableTiles(this.state, active.id);
+    // 轮到我方：保证手里有 3 张（没抽过就抽），并把三选一面板亮出来
+    if (myTurn && active?.cards) {
+      this.ensureHand(active);
+      if (!this.pendingCard) this.openCardChoice(active);
+    } else {
+      this.cardChoice.hide();
     }
 
-    this.targets = new Set();
-    if (myTurn && active && this.selectedSkill) {
-      this.targets = targetTiles(this.state, active.id, this.selectedSkill);
-    }
+    if (!this.pendingCard) this.targets = new Set();
 
     this.hud.setTurn(this.state.turn);
     this.hud.setQueue(this.buildQueueView());
     const inspected = this.inspectedUnit() ?? (this.inspectedUnitId ? null : active);
     this.hud.setInspector(inspected ?? null);
-    this.hud.setSkills(myTurn && active ? active.skills.map(skillDef) : [], this.selectedSkill, myTurn);
+    this.hud.setPiles(
+      active?.cards ? pileCounts(active.cards) : { deck: 0, discard: 0, hand: 0 },
+      myTurn,
+    );
     this.hud.setSaveTime(this.lastSaveAt);
 
     // 胜负横幅延迟亮：最后一击的顿帧/碎屑/飘字先演完（结算停顿）
@@ -348,8 +414,49 @@ export class Game {
     if (current === 'ongoing' && active?.team === 'enemy') this.scheduleEnemy(active.id);
   }
 
-  private buildQueueView(): QueueEntry[] {
-    const entries: QueueEntry[] = [];
+  /** 轮到单位时抽三张。手里还有牌就不重抽——读档回来接着用同一手。 */
+  private ensureHand(unit: UnitState): void {
+    const piles = unit.cards;
+    if (!piles || piles.hand.length > 0) return;
+    const rng = createRng((this.state.seed + this.state.shuffleTick) >>> 0);
+    const { reshuffled } = drawHand(piles, rng, 3);
+    // 发生过「弃牌堆洗回牌库」就把计数 +1：下一次的随机源跟着变，存档也可复现
+    if (reshuffled) this.state.shuffleTick += 1;
+    this.autosave();
+  }
+
+  /** 把手里三张渲染成三选一面板（不可用的牌置灰但仍显示）。 */
+  private openCardChoice(unit: UnitState): void {
+    const piles = unit.cards;
+    if (!piles || piles.hand.length === 0) {
+      this.cardChoice.hide();
+      return;
+    }
+
+    const options = piles.hand.map((instance) => {
+      const def = cardDef(instance.id);
+      if (!def) {
+        return { id: instance.id, label: instance.id, desc: '（未知卡牌）', hint: '', usable: false };
+      }
+      const usable = def.target === 'none' || cardTiles(this.state, unit.id, def).size > 0;
+      return {
+        id: def.id,
+        label: cardLabel(def, instance.level),
+        desc: cardDesc(def, instance.level),
+        hint: hintFor(def),
+        usable,
+      };
+    });
+
+    this.cardChoice.show({ title: `${unit.name} · 抽三选一`, options });
+  }
+
+  private saveAndRefresh(): void {
+    this.autosave();
+    this.refresh();
+  }
+
+  private buildQueueView(): QueueEntry[] {    const entries: QueueEntry[] = [];
     for (const id of this.state.queue) {
       const unit = findUnit(this.state, id);
       if (!unit) continue;
@@ -524,10 +631,10 @@ export class Game {
     this.lastTurnShown = 0;
     this.lastOutcome = 'ongoing';
     this.outcomeRevealed = false;
-    this.selectedSkill = null;
+    this.pendingCard = null;
     this.inspectedUnitId = null;
-    this.reachable = new Set();
     this.targets = new Set();
+    this.cardChoice.hide();
   }
 
   // ---- 循环 ----
@@ -581,7 +688,8 @@ export class Game {
       hover: this.hover,
       activeUnitId: this.state.queue[0] ?? null,
       selectedUnitId: this.inspectedUnitId,
-      reachable: this.reachable,
+      // M2 起走位由牌决定，没有「手动移动高亮」这回事了
+      reachable: EMPTY_TILES,
       targets: this.targets,
       warnings: warningTiles(this.state),
       offsets: this.buildOffsets(),

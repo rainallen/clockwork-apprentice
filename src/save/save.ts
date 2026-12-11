@@ -1,6 +1,15 @@
-import { inBounds, vec } from '../core/grid';
-import { STATE_VERSION, type BattleState, type EnemyIntent, type SkillId, type Team, type UnitState } from '../core/types';
+import { CARDS } from '../battle/blueprints';
 import { SKILLS } from '../battle/skills';
+import type { CardId, CardInstance, CardPiles } from '../core/cards';
+import { inBounds, vec } from '../core/grid';
+import {
+  STATE_VERSION,
+  type BattleState,
+  type EnemyIntent,
+  type SkillId,
+  type Team,
+  type UnitState,
+} from '../core/types';
 
 const SKILL_IDS = new Set<string>(Object.keys(SKILLS));
 
@@ -13,10 +22,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function isNonNegativeInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
 /**
  * 解析并校验存档。任何字段不合法都返回 null（调用方给用户提示，不要静默吞掉坏档）。
- * 校验范围：版本号、单位唯一 id、坐标在盘内、hp 在 0..maxHp、速度/移动为整数、
- * 技能 id 在技能表里、队列只引用活着的单位。
+ * 校验范围：版本号、种子/洗牌计数、单位唯一 id、坐标、血量、速度、技能表、
+ * 牌库里的每张牌（id 必须在卡表里、等级只能是 1/2）、队列只引用活着的单位。
  */
 export function deserializeBattle(raw: string): BattleState | null {
   let parsed: unknown;
@@ -28,6 +41,8 @@ export function deserializeBattle(raw: string): BattleState | null {
   if (!isRecord(parsed)) return null;
   if (parsed.version !== STATE_VERSION) return null;
   if (typeof parsed.turn !== 'number' || !Number.isInteger(parsed.turn) || parsed.turn < 1) return null;
+  if (!isNonNegativeInt(parsed.seed)) return null;
+  if (!isNonNegativeInt(parsed.shuffleTick)) return null;
   if (!Array.isArray(parsed.units) || parsed.units.length === 0) return null;
 
   const units: UnitState[] = [];
@@ -42,7 +57,14 @@ export function deserializeBattle(raw: string): BattleState | null {
   const queue = readQueue(parsed.queue, units);
   if (!queue) return null;
 
-  return { version: STATE_VERSION, turn: parsed.turn, queue, units };
+  return {
+    version: STATE_VERSION,
+    turn: parsed.turn,
+    queue,
+    seed: parsed.seed,
+    shuffleTick: parsed.shuffleTick,
+    units,
+  };
 }
 
 function readQueue(value: unknown, units: readonly UnitState[]): string[] | null {
@@ -63,7 +85,7 @@ function readQueue(value: unknown, units: readonly UnitState[]): string[] | null
 function readUnit(value: unknown): UnitState | null {
   if (!isRecord(value)) return null;
 
-  const { id, name, team, blueprint, pos, hp, maxHp, speed, moveRange, skills, moved, intent } = value;
+  const { id, name, team, blueprint, pos, hp, maxHp, speed, moveRange, moved, skills, cards, intent } = value;
   if (typeof id !== 'string' || id.length === 0) return null;
   if (typeof name !== 'string' || name.length === 0) return null;
   if (!isTeam(team)) return null;
@@ -80,9 +102,6 @@ function readUnit(value: unknown): UnitState | null {
   if (typeof moveRange !== 'number' || !Number.isInteger(moveRange) || moveRange < 0) return null;
   if (typeof moved !== 'boolean') return null;
 
-  const skillList = readSkills(skills);
-  if (!skillList) return null;
-
   const unit: UnitState = {
     id,
     name,
@@ -93,9 +112,20 @@ function readUnit(value: unknown): UnitState | null {
     maxHp,
     speed,
     moveRange,
-    skills: skillList,
     moved,
   };
+
+  if (skills !== undefined) {
+    const list = readSkills(skills);
+    if (!list) return null;
+    unit.skills = list;
+  }
+
+  if (cards !== undefined) {
+    const piles = readPiles(cards);
+    if (!piles) return null;
+    unit.cards = piles;
+  }
 
   if (intent !== undefined) {
     const parsedIntent = readIntent(intent);
@@ -114,6 +144,28 @@ function readSkills(value: unknown): SkillId[] | null {
     result.push(entry as SkillId);
   }
   return result;
+}
+
+function readPiles(value: unknown): CardPiles | null {
+  if (!isRecord(value)) return null;
+  const deck = readCardList(value.deck);
+  const discard = readCardList(value.discard);
+  const hand = readCardList(value.hand);
+  if (!deck || !discard || !hand) return null;
+  return { deck, discard, hand };
+}
+
+function readCardList(value: unknown): CardInstance[] | null {
+  if (!Array.isArray(value)) return null;
+  const cards: CardInstance[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) return null;
+    const { id, level } = entry;
+    if (typeof id !== 'string' || !(id in CARDS)) return null;
+    if (level !== 1 && level !== 2) return null;
+    cards.push({ id: id as CardId, level });
+  }
+  return cards;
 }
 
 function readIntent(value: unknown): EnemyIntent | null {
