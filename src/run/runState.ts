@@ -116,6 +116,33 @@ export function memberOf(run: RunState, unitId: string): RunMember | undefined {
 }
 
 /**
+ * 战损（M4）：把这一战被打倒的成员标成缺席。
+ * 血量会在下一场战斗开打前回满（试玩要求），所以「倒了」这个事实必须单独记，
+ * 否则回满血就等于没受伤，战损规则形同虚设。
+ */
+export function markDowned(run: RunState, unitIds: readonly string[]): void {
+  for (const member of run.party) {
+    if (unitIds.includes(member.unitId)) {
+      member.downed = true;
+      member.hp = 0;
+    }
+  }
+}
+
+/** 工匠修好：所有缺席成员归队，血量回满（在工匠节点完成时调用）。 */
+export function reviveAll(run: RunState): void {
+  for (const member of run.party) {
+    member.downed = false;
+    member.hp = member.maxHp;
+  }
+}
+
+/** 下一场能参战的成员（缺席的不上）。 */
+export function activeParty(run: RunState): RunMember[] {
+  return run.party.filter((member) => member.downed !== true);
+}
+
+/**
  * 当前可以去的节点：
  * - 已经进了节点 → 它的 next；
  * - 刚完成节点（currentNodeId 为空但清过节点）→ 从最后完成的节点继续接；
@@ -490,17 +517,21 @@ function readParty(value: unknown): RunMember[] | null {
 /** 校验单个成员：血量在 0..maxHp，牌库里每张牌的 id 在卡表里、等级为 1|2。 */
 function readMember(value: unknown): RunMember | null {
   if (!isRecord(value)) return null;
-  const { unitId, blueprint, deck, hp, maxHp } = value;
+  const { unitId, blueprint, deck, hp, maxHp, downed } = value;
 
   if (typeof unitId !== 'string' || unitId.length === 0) return null;
   if (typeof blueprint !== 'string' || blueprint.length === 0) return null;
   if (!isNonNegativeInt(maxHp) || maxHp === 0) return null;
   if (!isNonNegativeInt(hp) || hp > maxHp) return null;
+  // 缺席标记可缺省（兼容 M3 的旧跑图存档），一旦存在必须是布尔
+  if (downed !== undefined && typeof downed !== 'boolean') return null;
 
   const cards = readDeck(deck);
   if (cards === null) return null;
 
-  return { unitId, blueprint, deck: cards, hp, maxHp };
+  const member: RunMember = { unitId, blueprint, deck: cards, hp, maxHp };
+  if (downed === true) member.downed = true;
+  return member;
 }
 
 /** 校验牌库数组里的每张牌。 */

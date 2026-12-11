@@ -35,6 +35,11 @@ export interface RunMember {
   deck: CardInstance[];
   hp: number;
   maxHp: number;
+  /**
+   * M4 战损：这一战被打倒后一直缺席，直到下一个工匠节点修好。
+   * 缺席期间不参战（但仍留在队伍与牌库里）。
+   */
+  downed?: boolean;
 }
 
 export interface RunState {
