@@ -5,7 +5,7 @@ import { executeIntent, moveAlongPath, planEnemyAction, refreshIntents, warningT
 import { reachableTiles } from '../battle/movement';
 import { activeUnit, finishActivation, outcome, pruneQueue } from '../battle/queue';
 import { isAlive, unitAt } from '../battle/skills';
-import { createBgm } from '../audio/bgm';
+import { createBgm, type MusicScene } from '../audio/bgm';
 import { createSfx } from '../audio/sfx';
 import type { CardDef, CardInstance } from '../core/cards';
 import { cardDesc, cardLabel } from '../core/cards';
@@ -29,6 +29,8 @@ export interface GameOptions {
   /** 用跑图队伍开战：血量与牌库从跑图状态带进来。 */
   party?: readonly RunMember[];
   seed?: number;
+  /** 终局节点 = BOSS 战：换用 BOSS 配乐。 */
+  boss?: boolean;
   /** 胜负已定、横幅亮出后回调一次（跑图据此结算并给奖励）。 */
   onBattleEnd?: (result: 'victory' | 'defeat') => void;
 }
@@ -98,7 +100,7 @@ export class Game {
   private readonly feedback = createFeedback();
   private readonly particles = createParticles();
   private readonly sfx = createSfx();
-  /** 战斗循环 BGM：程序化合成，`map` 场景故意留空（跑图曲由用户自己提供）。 */
+  /** 战斗循环 BGM：程序化合成，战斗 / BOSS / 跑图三个场景各不相同。 */
   private readonly bgm = createBgm();
   private readonly cardChoice: CardChoice;
   private prefs: FeedbackPrefs = loadFeedbackPrefs();
@@ -196,6 +198,15 @@ export class Game {
   /** 把当前战斗状态交出去（跑图结算血量与牌库）。 */
   currentBattle(): BattleState {
     return this.state;
+  }
+
+  /**
+   * 由跑图决定现在放哪段 BGM：地图 / 普通战斗 / BOSS 战。
+   * 传 null 表示停掉（例如整局结束）。
+   */
+  playMusic(scene: MusicScene | null): void {
+    if (scene === null) this.bgm.stop();
+    else this.bgm.play(scene);
   }
 
   destroy(): void {
@@ -493,9 +504,8 @@ export class Game {
       }, true);
     }
 
-    // 战斗音乐跟着局面走：打着就循环，分出胜负就停（音效负责收尾）
-    if (current === 'ongoing') this.bgm.play('battle');
-    else this.bgm.stop();
+    // BGM 的场景切换由跑图统一决定（playMusic）；这里不抢方向盘，
+    // 否则地图界面会被战斗曲盖掉。
 
     // 轮次真的变了才放帘幕：每轮一次，不是每次行动一次
     if (current === 'ongoing' && this.state.turn !== this.lastTurnShown) {

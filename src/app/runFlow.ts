@@ -69,6 +69,7 @@ export function createRunFlow(root: HTMLElement): RunFlow {
   }
 
   function showMap(): void {
+    game?.playMusic('map');
     panel.hide();
     mapView.show({
       map: run.map,
@@ -127,7 +128,18 @@ export function createRunFlow(root: HTMLElement): RunFlow {
       hp: entry.maxHp,
       deck: entry.deck.map((card) => ({ ...card })),
     }));
+    const boss = isBossNode();
     game?.restartBattle(flow.gameOptions());
+    game?.playMusic(boss ? 'boss' : 'battle');
+  }
+
+  /** 最后一层的战斗节点就是 BOSS 战（M4 会换成真正的 BOSS 单位）。 */
+  function isBossNode(): boolean {
+    const node = run.currentNodeId
+      ? run.map.layers.flat().find((candidate) => candidate.id === run.currentNodeId)
+      : undefined;
+    if (!node) return false;
+    return node.layer === run.map.layers.length - 1;
   }
 
   function onBattleEnd(result: 'victory' | 'defeat'): void {
@@ -343,6 +355,7 @@ export function createRunFlow(root: HTMLElement): RunFlow {
       return {
         party: battleParty.length > 0 ? battleParty : run.party,
         seed: run.seed + run.rngTick,
+        boss: isBossNode(),
         onBattleEnd: (result) => onBattleEnd(result),
       };
     },

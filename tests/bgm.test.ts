@@ -287,7 +287,7 @@ describe('createBgm 接上 AudioContext 桩之后', () => {
     bgm.dispose();
   });
 
-  it("play('map') 只切场景，不排任何音符", () => {
+  it("play('map') 换成跑图环境音（不再静音），且与战斗曲不同", () => {
     const counts = installStub().counts;
     const bgm = createBgm();
     bgm.unlock();
@@ -295,13 +295,19 @@ describe('createBgm 接上 AudioContext 桩之后', () => {
     expect(bgm.scene).toBe('battle');
     run(1200);
 
-    const before = nodeTotal(counts);
+    const beforeMap = nodeTotal(counts);
     bgm.play('map');
     expect(bgm.scene).toBe('map');
-
     run(2400);
-    expect(nodeTotal(counts)).toBe(before);
-    expect(counts.osc).toBeGreaterThan(0); // 战斗循环之前的节点还在
+    // M3 起跑图场景有程序化垫音与远钟，节点数应当继续增加
+    expect(nodeTotal(counts)).toBeGreaterThan(beforeMap);
+
+    const beforeBoss = nodeTotal(counts);
+    bgm.play('boss');
+    expect(bgm.scene).toBe('boss');
+    run(2400);
+    // BOSS 曲更快、打击更密，节点总数同样应继续增长
+    expect(nodeTotal(counts)).toBeGreaterThan(beforeBoss);
     bgm.dispose();
   });
 

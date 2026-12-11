@@ -17,7 +17,7 @@
  * 战斗循环与调度器都不用改。文案见 MAP_SCENE_TODO。
  */
 
-export type MusicScene = 'battle' | 'map';
+export type MusicScene = 'battle' | 'boss' | 'map';
 
 export interface Bgm {
   /** 切到某个场景的循环；同场景重复调用无效（不会叠两轨）。 */
@@ -37,10 +37,27 @@ export interface Bgm {
 }
 
 /**
- * 'map' 场景的缺口说明：集中一句，文档与 UI 都引用它，免得这句话散落在多处注释里。
+ * 三个场景各有自己的速度与循环长度：
+ * - battle 96 BPM / 16 步：原战斗曲
+ * - boss 132 BPM / 16 步：更快、更暗，低音换到 F1，金属片上三全音
+ * - map 66 BPM / 8 步：环境垫底，无打击，只在第 5 步敲一声远钟
  */
+const SCENE_BPM: Record<MusicScene, number> = { battle: 96, boss: 132, map: 66 };
+const SCENE_LOOP_STEPS: Record<MusicScene, number> = { battle: 16, boss: 16, map: 8 };
+/** 每个场景的整轨音量系数：跑图要更轻，别盖过界面操作音。 */
+const SCENE_GAIN: Record<MusicScene, number> = { battle: 1, boss: 1.15, map: 0.7 };
+
+function stepSecondsFor(scene: MusicScene): number {
+  return 60 / SCENE_BPM[scene] / 2;
+}
+
+function loopSecondsFor(scene: MusicScene): number {
+  return stepSecondsFor(scene) * SCENE_LOOP_STEPS[scene];
+}
+
+/** 跑图场景现在的说明（早先留白，M3 补了程序化环境音）。 */
 export const MAP_SCENE_TODO =
-  '跑图场景暂无程序化配乐：play(\'map\') 只停止战斗循环，不排任何音符；接入时在此换成采样播放器或另写一套配方。';
+  'map（跑图）场景已接入程序化环境音：66 BPM、无打击、远钟点缀；若日后换成 CC0 采样，替换 scheduleMapStep 即可，调度器不用改。';
 
 /** 战斗曲速度（BPM）。 */
 const BPM = 96;
@@ -48,8 +65,6 @@ const BPM = 96;
 export const STEP_SECONDS = 60 / BPM / 2;
 /** 一个循环有多少步（= 4/4 两小节），测试要用。 */
 export const LOOP_STEPS = 16;
-/** 一个循环的时长（秒）。 */
-const LOOP_SECONDS = STEP_SECONDS * LOOP_STEPS;
 
 /** 基准主音量：比音效低一档，BGM 只负责铺底。setVolume 在此基础上线性缩放。 */
 const MASTER_GAIN = 0.18;
@@ -222,7 +237,6 @@ class BgmEngine implements Bgm {
     if (this.current === scene) return; // 同场景重复调用：绝不叠第二轨
     this.stopSession(); // 切场景先停旧的，避免两轨交叉
     this.current = scene;
-    if (scene === 'map') return; // 跑图曲留白，见 MAP_SCENE_TODO
     this.syncScheduling();
   }
 
@@ -268,7 +282,7 @@ class BgmEngine implements Bgm {
 
   /** 统一决定「现在该不该跑调度器」：unlock / play / setEnabled 都走这里。 */
   private syncScheduling(): void {
-    if (this.on && this.current === 'battle' && this.ctx) this.startSession();
+    if (this.on && this.current !== null && this.ctx) this.startSession();
     else this.stopSession();
   }
 
@@ -294,7 +308,8 @@ class BgmEngine implements Bgm {
     if (!ctx || !master || this.session) return;
     try {
       const bus = ctx.createGain();
-      bus.gain.value = 1;
+      // 每个场景一个整轨音量系数：跑图比战斗轻，别盖过界面音
+      bus.gain.value = this.current ? SCENE_GAIN[this.current] : 1;
       // 整轨低通：BGM 的「旧机器」感主要来自这一级
       const lowpass = ctx.createBiquadFilter();
       lowpass.type = 'lowpass';
@@ -344,28 +359,42 @@ class BgmEngine implements Bgm {
   private tick(): void {
     const ctx = this.ctx;
     const session = this.session;
-    if (!ctx || !session) return;
-    if (!this.on || this.current !== 'battle') return;
+    if (!ctx || !session || !this.current) return;
+    if (!this.on) return;
+
+    const scene = this.current;
+    const stepSeconds = stepSecondsFor(scene);
     const horizon = ctx.currentTime + LOOKAHEAD_SECONDS;
     // guard 上限：步长万一被改成 0 也不会变成死循环
     for (let guard = 0; guard < 64 && this.nextStepTime < horizon; guard += 1) {
-      this.scheduleStep(session, this.nextStepTime, this.nextStep);
-      this.nextStepTime += STEP_SECONDS;
+      this.scheduleStep(session, this.nextStepTime, this.nextStep, scene);
+      this.nextStepTime += stepSeconds;
       this.nextStep += 1;
     }
   }
 
   /** 把一个步号翻译成该响的东西。0 基步号：第 1 步 = 0。 */
-  private scheduleStep(session: Session, at: number, step: number): void {
-    const local = step % LOOP_STEPS;
-    const loop = Math.floor(step / LOOP_STEPS);
+  private scheduleStep(session: Session, at: number, step: number, scene: MusicScene): void {
+    if (scene === 'map') {
+      this.scheduleMapStep(session, at, step);
+      return;
+    }
+    if (scene === 'boss') {
+      this.scheduleBossStep(session, at, step);
+      return;
+    }
+
+    const loopSteps = SCENE_LOOP_STEPS.battle;
+    const local = step % loopSteps;
+    const loop = Math.floor(step / loopSteps);
+    const loopSeconds = loopSecondsFor('battle');
 
     // 齿轮节拍：奇数步（0 基 1/3/5…/15）咔一声
     if (local % 2 === 1) this.tickGear(session, at);
     // 重音：每小节第一拍（第 1、9 步）
     if (local === 0 || local === 8) this.thump(session, at);
     // drone：每个循环重新起音，方便随时停
-    if (local === 0) this.drone(session, at, loop);
+    if (local === 0) this.drone(session, at, loop, DRONE_ROOT_A1, DRONE_ROOT_E2, loopSeconds, DRONE_GAIN);
     // 金属动机：只在第二小节的第 9/11/13 步，且每 2 轮循环才出现 1 次
     if (loop % MOTIF_EVERY_LOOPS === 0) {
       const freq = MOTIF[local];
@@ -373,10 +402,92 @@ class BgmEngine implements Bgm {
     }
   }
 
-  /** 低音 drone：两层锯齿各偏 ±6 音分过 180Hz 低通，根音每循环 A1 / E2 交替。 */
-  private drone(session: Session, at: number, loop: number): void {
+  /**
+   * BOSS：132 BPM。
+   * 底鼓每拍、齿轮连打、低音 F1/A1 交替（更沉），
+   * 金属片走三全音 A3 + D#4 —— 不协和是「Boss 压力」的来源。
+   */
+  private scheduleBossStep(session: Session, at: number, step: number): void {
+    const local = step % SCENE_LOOP_STEPS.boss;
+    const loop = Math.floor(step / SCENE_LOOP_STEPS.boss);
+
+    // 每拍都踩：local 0/4/8/12
+    if (local % 4 === 0) this.thump(session, at);
+    // 齿轮从「隔一步」加密到「每一步一短响」
+    this.tickGear(session, at);
+    if (local % 2 === 0) this.tickGear(session, at + stepSecondsFor('boss') / 2);
+
+    if (local === 0) {
+      // F1 = 43.65Hz，比战斗曲更低更压；第二循环换回 A1 让低音有走向
+      const lo = loop % 2 === 0 ? 43.65 : 55;
+      const hi = loop % 2 === 0 ? 55 : 65.4;
+      this.drone(session, at, loop, lo, hi, loopSecondsFor('boss'), DRONE_GAIN * 1.25);
+    }
+
+    // 三全音金属片：A3(220) 与 D#4(311.1) 交替，每轮出现 3 次
+    const tritone: Record<number, number> = { 2: 220, 7: 311.1, 13: 220 };
+    const freq = tritone[local];
+    if (freq !== undefined) this.plate(session, at, freq, 0.5);
+  }
+
+  /**
+   * 跑图：66 BPM、无打击。
+   * 一条很轻的双层正弦垫底（D2/A2 交替），第 5 步一声远钟。
+   */
+  private scheduleMapStep(session: Session, at: number, step: number): void {
+    const loopSteps = SCENE_LOOP_STEPS.map;
+    const local = step % loopSteps;
+    const loop = Math.floor(step / loopSteps);
+
+    if (local === 0) {
+      const root = loop % 2 === 0 ? 73.42 : 110; // D2 / A2
+      this.pad(session, at, root, loopSecondsFor('map'));
+    }
+    // 远钟：第 5 步敲一下，频率低、增益小，只做「有人在修东西」的空间感
+    if (local === 4) this.plate(session, at, 146.83, 0.22);
+  }
+
+  /** 环境垫音：两层正弦（纯音，不刺耳）+ 低通，长包络铺满整个循环。 */
+  private pad(session: Session, at: number, root: number, duration: number): void {
     const { ctx, bus } = session;
-    const root = loop % 2 === 0 ? DRONE_ROOT_A1 : DRONE_ROOT_E2;
+    for (const ratio of [1, 1.5] as const) {
+      try {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(root * ratio, at);
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(600, at);
+        filter.Q.setValueAtTime(0.5, at);
+
+        const env = ctx.createGain();
+        holdEnv(env.gain, at, duration, 0.09, 0.6, 0.8);
+
+        osc.connect(filter);
+        filter.connect(env);
+        env.connect(bus);
+        osc.start(at);
+        osc.stop(at + duration + 0.05);
+        this.track(session, osc);
+      } catch {
+        // 单层失败不影响另一层
+      }
+    }
+  }
+
+  /** 低音 drone：两层锯齿各偏 ±6 音分过 180Hz 低通，根音由场景给定。 */
+  private drone(
+    session: Session,
+    at: number,
+    loop: number,
+    rootA: number,
+    rootB: number,
+    loopSeconds: number,
+    gain: number,
+  ): void {
+    const { ctx, bus } = session;
+    const root = loop % 2 === 0 ? rootA : rootB;
     for (const cents of DRONE_CENTS) {
       try {
         const osc = ctx.createOscillator();
@@ -390,13 +501,13 @@ class BgmEngine implements Bgm {
         filter.Q.setValueAtTime(0.8, at);
 
         const env = ctx.createGain();
-        holdEnv(env.gain, at, LOOP_SECONDS, DRONE_GAIN, 0.25, 0.4);
+        holdEnv(env.gain, at, loopSeconds, gain, 0.25, 0.4);
 
         osc.connect(filter);
         filter.connect(env);
         env.connect(bus);
         osc.start(at);
-        osc.stop(at + LOOP_SECONDS + 0.05);
+        osc.stop(at + loopSeconds + 0.05);
         this.track(session, osc);
       } catch {
         // 单层失败不影响另一层
@@ -458,7 +569,7 @@ class BgmEngine implements Bgm {
    * 金属敲击片：base × 1 / 2.76 / 5.4 各做一层带通（Q≈6），衰减 0.35s。
    * 非谐比例才是「敲钟片」，波形只负责推得动滤波器。
    */
-  private plate(session: Session, at: number, base: number): void {
+  private plate(session: Session, at: number, base: number, gainScale = 1): void {
     const { ctx, bus } = session;
     for (let i = 0; i < PLATE_RATIOS.length; i += 1) {
       const ratio = PLATE_RATIOS[i];
@@ -476,7 +587,7 @@ class BgmEngine implements Bgm {
         filter.Q.setValueAtTime(PLATE_Q, at);
 
         const env = ctx.createGain();
-        pluckEnv(env.gain, at, PLATE_SECONDS * (1 - i * 0.15), 0.05 * (1 - i * 0.22), 0.002);
+        pluckEnv(env.gain, at, PLATE_SECONDS * (1 - i * 0.15), 0.05 * (1 - i * 0.22) * gainScale, 0.002);
 
         osc.connect(filter);
         filter.connect(env);
