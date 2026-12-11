@@ -1,5 +1,9 @@
 import { inBounds, manhattan, tileKey, vec, type Vec2 } from '../core/grid';
 import type { BattleState, SkillDef, SkillId, UnitState } from '../core/types';
+import { blocksTile, damageProp, propAt } from './terrainState';
+
+/** 推撞撞上物件时转给物件的固定冲击（物件 HP 只有 2-4，撞两下就塌）。 */
+export const PUSH_IMPACT = 2;
 
 /**
  * M1 技能表。数值按设计文档 Q22「中数字」骨架给：HP 15-40、伤害 4-15。
@@ -190,8 +194,8 @@ function describe(
 }
 
 /**
- * 把目标沿「攻击者 → 目标」的直线推开，逐格检查边界与其他单位。
- * 返回实际推开的格数；推不动就原地不动（不做碰撞伤害，M1 先不加）。
+ * 把目标沿「攻击者 → 目标」的直线推开，逐格检查边界、单位与地形。
+ * 撞上可破坏物件时把冲击转给物件（物件受伤、单位停下），撞墙则原地不动。
  */
 function pushAway(state: BattleState, from: Vec2, target: UnitState, steps: number): number {
   const dx = Math.sign(target.pos.x - from.x);
@@ -203,6 +207,15 @@ function pushAway(state: BattleState, from: Vec2, target: UnitState, steps: numb
     const next = vec(target.pos.x + dx, target.pos.y + dy);
     if (!inBounds(next)) break;
     if (unitAt(state, next)) break;
+
+    const prop = propAt(state.terrain, next.x, next.y);
+    if (prop) {
+      // 推撞拆场景：物件吃一次固定冲击，单位停在物件前
+      damageProp(state.terrain, prop.id, PUSH_IMPACT);
+      break;
+    }
+    if (blocksTile(state.terrain, next.x, next.y)) break;
+
     target.pos = next;
     moved += 1;
   }

@@ -54,6 +54,7 @@ export function renderBoard(
   ctx.translate(Math.round(shake.x), Math.round(shake.y));
 
   drawFloor(ctx);
+  drawTerrain(ctx, state);
   drawReachable(ctx, view);
   drawTargets(ctx, view);
   drawHover(ctx, view);
@@ -86,6 +87,58 @@ function drawFloor(ctx: CanvasRenderingContext2D): void {
   ctx.fillStyle = PALETTE.floorEdge;
   ctx.fillRect(0, BOARD_PX_H - 1, BOARD_PX_W, 1);
   ctx.fillRect(BOARD_PX_W - 1, 0, 1, BOARD_PX_H);
+}
+
+/**
+ * 地形：墙是深色实心块（带一格硬边），可破坏物件是带血条的小块，
+ * 瓦砾画成散落的 2px 碎点。全部只用 16 色板。
+ */
+function drawTerrain(ctx: CanvasRenderingContext2D, state: BattleState): void {
+  const terrain = state.terrain;
+  if (!terrain) return;
+
+  for (const wall of terrain.walls) {
+    const [xText, yText] = wall.split(',');
+    const x = Number(xText);
+    const y = Number(yText);
+    if (!Number.isInteger(x) || !Number.isInteger(y)) continue;
+    ctx.fillStyle = PALETTE.ink;
+    ctx.fillRect(x * TILE, y * TILE, TILE, TILE);
+    ctx.fillStyle = PALETTE.grout;
+    ctx.fillRect(x * TILE + 2, y * TILE + 2, TILE - 4, TILE - 4);
+    ctx.fillStyle = PALETTE.steel;
+    ctx.fillRect(x * TILE + 4, y * TILE + 4, TILE - 8, 3);
+  }
+
+  for (const prop of terrain.props) {
+    if (prop.hp <= 0) continue;
+    const px = prop.x * TILE;
+    const py = prop.y * TILE;
+    const color =
+      prop.kind === 'crate' ? PALETTE.brassDark : prop.kind === 'pipe' ? PALETTE.rustLight : PALETTE.steelLight;
+
+    ctx.fillStyle = PALETTE.ink;
+    ctx.fillRect(px + 6, py + 6, TILE - 12, TILE - 12);
+    ctx.fillStyle = color;
+    ctx.fillRect(px + 8, py + 8, TILE - 16, TILE - 16);
+    // 物件血条：一格小格表示剩余比例，玩家能看出「再撞一下就塌」
+    const ratio = prop.maxHp > 0 ? Math.max(0, Math.min(1, prop.hp / prop.maxHp)) : 0;
+    ctx.fillStyle = PALETTE.ink;
+    ctx.fillRect(px + 8, py + TILE - 7, TILE - 16, 3);
+    ctx.fillStyle = PALETTE.glow;
+    ctx.fillRect(px + 8, py + TILE - 7, Math.round((TILE - 16) * ratio), 3);
+  }
+
+  for (const rubble of terrain.rubble) {
+    const [xText, yText] = rubble.split(',');
+    const x = Number(xText);
+    const y = Number(yText);
+    if (!Number.isInteger(x) || !Number.isInteger(y)) continue;
+    ctx.fillStyle = PALETTE.grout;
+    ctx.fillRect(x * TILE + 10, y * TILE + 12, 4, 3);
+    ctx.fillRect(x * TILE + 18, y * TILE + 18, 3, 2);
+    ctx.fillRect(x * TILE + 14, y * TILE + 22, 5, 2);
+  }
 }
 
 function drawReachable(ctx: CanvasRenderingContext2D, view: RenderView): void {

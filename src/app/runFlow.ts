@@ -1,15 +1,19 @@
-import { CARDS } from '../battle/blueprints';
+﻿import { CARDS } from '../battle/blueprints';
 import { settleParty } from '../battle/battleState';
 import { cardDesc, cardLabel } from '../core/cards';
+import { pickTerrainFor } from '../battle/terrain';
 import { drawEvent } from '../run/events';
 import {
+  activeParty,
   applyEffects,
   availableNodes,
   completeNode,
   createRun,
   enterNode,
   isRunFinished,
+  markDowned,
   memberOf,
+  reviveAll,
   rollRewardCards,
 } from '../run/runState';
 import { buyCardEffect, buyRepairEffects, createShopOffer, type ShopOffer } from '../run/shop';
@@ -37,6 +41,8 @@ export function createRunFlow(root: HTMLElement): RunFlow {
   let run: RunState = loadRun() ?? createRun();
   let game: Game | null = null;
   let battleParty: RunMember[] = [];
+  /** 一条要带到下一个面板上的提示（战损、修补等），显示一次就清空。 */
+  let pendingNote: string | null = null;
 
   /** 面板按钮的语义按当前流程切换；每次 show 前赋值。 */
   let onValue: ((value: string) => void) | null = null;
@@ -71,14 +77,17 @@ export function createRunFlow(root: HTMLElement): RunFlow {
   function showMap(): void {
     game?.playMusic('map');
     panel.hide();
+    const downed = run.party.filter((member) => member.downed === true).length;
+    const noteSuffix = pendingNote ? ` · ${pendingNote}` : '';
+    pendingNote = null;
     mapView.show({
       map: run.map,
       availableIds: availableNodes(run).map((node) => node.id),
       clearedIds: run.clearedNodeIds,
       currentId: run.currentNodeId,
-      status: `第 ${Math.min(run.layer + 1, run.map.layers.length)} / ${run.map.layers.length} 层 · 金币 ${run.gold} · 队伍 HP ${run.party
-        .map((member) => `${member.hp}/${member.maxHp}`)
-        .join(' ')} · 已过 ${run.clearedNodeIds.length} 个节点`,
+      status: `第 ${Math.min(run.layer + 1, run.map.layers.length)} / ${run.map.layers.length} 层 · 金币 ${run.gold}${
+        downed > 0 ? ` · 缺席 ${downed} 台` : ''
+      } · 已过 ${run.clearedNodeIds.length} 个节点${noteSuffix}`,
     });
   }
 
@@ -122,14 +131,28 @@ export function createRunFlow(root: HTMLElement): RunFlow {
   // ---- 战斗 ----
 
   function startBattle(): void {
-    // 按试玩反馈：每场战斗开打前队伍回满血（战损规则留到 M4 再做）
-    battleParty = run.party.map((entry) => ({
+    // 缺席的僚机不上场；剩下的人按试玩要求开打前回满血
+    const ready = activeParty(run);
+    const roster = ready.length > 0 ? ready : run.party;
+    battleParty = roster.map((entry) => ({
       ...entry,
       hp: entry.maxHp,
       deck: entry.deck.map((card) => ({ ...card })),
     }));
+
+    const node = run.currentNodeId
+      ? run.map.layers.flat().find((candidate) => candidate.id === run.currentNodeId)
+      : undefined;
+    const template = pickTerrainFor({
+      nodeKind: node?.kind ?? 'battle',
+      layer: node?.layer ?? 0,
+      layerCount: run.map.layers.length,
+      nodeId: node?.id ?? `n-${run.rngTick}`,
+      seed: run.seed,
+    });
+
     const boss = isBossNode();
-    game?.restartBattle(flow.gameOptions());
+    game?.restartBattle({ ...flow.gameOptions(), terrainId: template.id });
     game?.playMusic(boss ? 'boss' : 'battle');
   }
 
@@ -147,15 +170,30 @@ export function createRunFlow(root: HTMLElement): RunFlow {
     const settled = settleParty(game.currentBattle());
     run.party = run.party.map((entry) => {
       const after = settled.find((candidate) => candidate.unitId === entry.unitId);
-      return after ? { ...entry, hp: after.hp, deck: after.deck } : entry;
+      return after ? { ...entry, deck: after.deck } : entry;
     });
-    save();
 
     if (result === 'defeat') {
       clearRun();
       run = createRun();
       showMessage('整局失败', '钟表学徒倒下了。这一局到此为止——局外解锁留到 M4。', () => showMap());
       return;
+    }
+
+    // 战损：这一战被打倒的人缺席到下一个工匠节点；其余人回满血（M3 的试玩要求）
+    const downed = settled.filter((after) => after.hp <= 0).map((after) => after.unitId);
+    markDowned(run, downed);
+    for (const member of run.party) {
+      if (member.downed !== true) member.hp = member.maxHp;
+    }
+    save();
+
+    if (downed.length > 0) {
+      const names = downed
+        .map((unitId) => run.party.find((member) => member.unitId === unitId)?.unitId ?? unitId)
+        .join('、');
+      // 只在有战损时提示，避免每场都弹
+      pendingNote = `战损：${names} 缺席，到下一个工匠节点才能修好。`;
     }
 
     // 战斗给金币：不然商店与修补永远买不起（试玩反馈里的第一条）
@@ -201,9 +239,11 @@ export function createRunFlow(root: HTMLElement): RunFlow {
 
     // 面板关闭时当作跳过奖励，避免卡在「已赢但没结算」
     onContinue = null;
+    const note = pendingNote;
+    pendingNote = null;
     panel.show({
       title: `选一张战利品 · 金币 +${goldReward}`,
-      text: '这张牌加进钟表学徒的牌库，本局有效。金币可以拿去商店买牌或修补。',
+      text: `${note ?? ''}这张牌加进钟表学徒的牌库，本局有效。金币可以拿去商店买牌或修补。`,
       actions,
       closeLabel: '不要了',
       variant: 'reward',
@@ -337,6 +377,14 @@ export function createRunFlow(root: HTMLElement): RunFlow {
   // ---- 收尾 ----
 
   function finishNode(): void {
+    const finished = run.currentNodeId ? run.map.layers.flat().find((node) => node.id === run.currentNodeId) : undefined;
+    // 工匠节点：把缺席的僚机全部修好（M4 战损的唯一恢复点）
+    if (finished?.kind === 'craftsman') {
+      const sleeping = run.party.filter((member) => member.downed === true);
+      reviveAll(run);
+      if (sleeping.length > 0) pendingNote = `工匠修好了 ${sleeping.length} 台僚机，全员归队。`;
+    }
+
     completeNode(run);
     save();
     if (isRunFinished(run)) {

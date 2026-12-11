@@ -5,7 +5,9 @@ import { inBounds, vec } from '../core/grid';
 import {
   STATE_VERSION,
   type BattleState,
+  type BattleTerrain,
   type EnemyIntent,
+  type PropState,
   type SkillId,
   type Team,
   type UnitState,
@@ -57,14 +59,68 @@ export function deserializeBattle(raw: string): BattleState | null {
   const queue = readQueue(parsed.queue, units);
   if (!queue) return null;
 
+  const terrain = readTerrain(parsed.terrain);
+  if (parsed.terrain !== undefined && terrain === null) return null;
+
   return {
     version: STATE_VERSION,
     turn: parsed.turn,
     queue,
     seed: parsed.seed,
     shuffleTick: parsed.shuffleTick,
+    ...(terrain ? { terrain } : {}),
     units,
   };
+}
+
+/** 地形校验：墙/瓦砾是盘内坐标，物件血量为 0..maxHp 且 id 唯一。 */
+function readTerrain(value: unknown): BattleTerrain | null {
+  if (value === undefined || value === null) return null;
+  if (!isRecord(value)) return null;
+
+  const { id, walls, props, rubble } = value;
+  if (typeof id !== 'string' || id.length === 0) return null;
+  if (!Array.isArray(walls) || !Array.isArray(rubble) || !Array.isArray(props)) return null;
+
+  const readTiles = (list: unknown[]): string[] | null => {
+    const tiles: string[] = [];
+    for (const entry of list) {
+      const tile = readTileKey(entry);
+      if (!tile) return null;
+      tiles.push(tile);
+    }
+    return tiles;
+  };
+
+  const wallTiles = readTiles(walls);
+  const rubbleTiles = readTiles(rubble);
+  if (!wallTiles || !rubbleTiles) return null;
+
+  const seenProps = new Set<string>();
+  const propStates: PropState[] = [];
+  for (const entry of props) {
+    if (!isRecord(entry)) return null;
+    const { id: propId, x, y, kind, hp, maxHp } = entry;
+    if (typeof propId !== 'string' || propId.length === 0 || seenProps.has(propId)) return null;
+    if (typeof x !== 'number' || typeof y !== 'number') return null;
+    if (!inBounds(vec(x, y))) return null;
+    if (kind !== 'crate' && kind !== 'pipe' && kind !== 'valve') return null;
+    if (!isNonNegativeInt(hp) || !isNonNegativeInt(maxHp) || maxHp === 0 || hp > maxHp) return null;
+    seenProps.add(propId);
+    propStates.push({ id: propId, x, y, kind, hp, maxHp });
+  }
+
+  return { id, walls: wallTiles, props: propStates, rubble: rubbleTiles };
+}
+
+/** 读一个 `"x,y"` 形式的格子键，越界返回 null。 */
+function readTileKey(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const [xText, yText] = value.split(',');
+  const x = Number(xText);
+  const y = Number(yText);
+  if (!Number.isInteger(x) || !Number.isInteger(y)) return null;
+  return inBounds(vec(x, y)) ? value : null;
 }
 
 function readQueue(value: unknown, units: readonly UnitState[]): string[] | null {

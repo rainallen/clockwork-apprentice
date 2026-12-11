@@ -64,6 +64,30 @@ export interface UnitState {
   intent?: EnemyIntent;
 }
 
+/** 可破坏物件的种类（与 battle/terrain.ts 的字符对应）。 */
+export type TerrainPropKind = 'crate' | 'pipe' | 'valve';
+
+/** 战斗内的一个物件实例：坐标 + 当前血量。 */
+export interface PropState {
+  id: string;
+  x: number;
+  y: number;
+  kind: TerrainPropKind;
+  hp: number;
+  maxHp: number;
+}
+
+/** 一张战斗地形：墙是常量、物件有血、摧毁后留成可通行的瓦砾。 */
+export interface BattleTerrain {
+  /** 模板 id（yard / boiler-room / …），存档只用它表示“哪张图”。 */
+  id: string;
+  /** 墙的格子，`"x,y"`。 */
+  walls: string[];
+  props: PropState[];
+  /** 被摧毁的物件位置，`"x,y"`（保留下来给渲染画瓦砾）。 */
+  rubble: string[];
+}
+
 export interface BattleState {
   version: typeof STATE_VERSION;
   /** 轮次。 */
@@ -77,6 +101,8 @@ export interface BattleState {
   shuffleTick: number;
   /** 每局的洗牌种子（新局随机一次）。 */
   seed: number;
+  /** 地形与可破坏场景（M4）。没有地形的战斗（旧测试/教程）可以缺省。 */
+  terrain?: BattleTerrain;
   units: UnitState[];
 }
 
@@ -86,5 +112,5 @@ export type Outcome = 'ongoing' | 'victory' | 'defeat';
 /** 主角：他一倒，整局就失败（设计文档 Q18）。 */
 export const PROTAGONIST_ID = 'u-apprentice';
 
-/** 状态版本：M2 把单位牌库、洗牌种子写进存档，且 skills 变成可选。旧档一律不兼容。 */
-export const STATE_VERSION = 3;
+/** 状态版本：M4 把地形与可破坏物件写进存档，旧档一律不兼容。 */
+export const STATE_VERSION = 4;
