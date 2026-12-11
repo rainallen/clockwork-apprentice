@@ -1,13 +1,17 @@
 import { FEEDBACK_STORAGE_KEY } from './keys';
 
-/** 三项反馈开关：音效 / 屏幕震动 / 伤害飘字。都会持久化，刷新后保持。 */
+/**
+ * 四项开关：音效 / 战斗音乐 / 屏幕震动 / 伤害飘字。全部持久化，刷新后保持。
+ * 音乐单列一项，是因为有人只想关掉循环 BGM 但保留打击音效。
+ */
 export interface FeedbackPrefs {
   sfx: boolean;
+  music: boolean;
   shake: boolean;
   numbers: boolean;
 }
 
-export const DEFAULT_PREFS: FeedbackPrefs = { sfx: true, shake: true, numbers: true };
+export const DEFAULT_PREFS: FeedbackPrefs = { sfx: true, music: true, shake: true, numbers: true };
 
 function storage(): Storage | null {
   try {
@@ -28,6 +32,7 @@ export function loadFeedbackPrefs(): FeedbackPrefs {
     const record = parsed as Record<string, unknown>;
     return {
       sfx: typeof record.sfx === 'boolean' ? record.sfx : DEFAULT_PREFS.sfx,
+      music: typeof record.music === 'boolean' ? record.music : DEFAULT_PREFS.music,
       shake: typeof record.shake === 'boolean' ? record.shake : DEFAULT_PREFS.shake,
       numbers: typeof record.numbers === 'boolean' ? record.numbers : DEFAULT_PREFS.numbers,
     };

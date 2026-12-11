@@ -65,6 +65,7 @@ const TEMPLATE = `
     </div>
     <div class="feedback-toggles" data-toggles aria-label="反馈开关">
       <label class="toggle"><input type="checkbox" data-toggle="sfx" /> 音效</label>
+      <label class="toggle"><input type="checkbox" data-toggle="music" /> 战斗音乐</label>
       <label class="toggle"><input type="checkbox" data-toggle="shake" /> 屏幕震动</label>
       <label class="toggle"><input type="checkbox" data-toggle="numbers" /> 伤害飘字</label>
     </div>

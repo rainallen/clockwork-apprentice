@@ -113,7 +113,7 @@ describe('Game 冒烟', () => {
     game.start();
 
     expect(root.querySelectorAll('.queue-item')).toHaveLength(7);
-    expect(root.querySelectorAll('[data-toggle]')).toHaveLength(3);
+    expect(root.querySelectorAll('[data-toggle]')).toHaveLength(4);
     expect(root.querySelector('.card-choice')?.hasAttribute('hidden')).toBe(true);
     expect(root.querySelector('[data-turn]')?.textContent).toBe('1');
   });

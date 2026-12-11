@@ -5,6 +5,7 @@ import { executeIntent, moveAlongPath, planEnemyAction, refreshIntents, warningT
 import { reachableTiles } from '../battle/movement';
 import { activeUnit, finishActivation, outcome, pruneQueue } from '../battle/queue';
 import { isAlive, unitAt } from '../battle/skills';
+import { createBgm } from '../audio/bgm';
 import { createSfx } from '../audio/sfx';
 import type { CardDef, CardInstance } from '../core/cards';
 import { cardDesc, cardLabel } from '../core/cards';
@@ -85,6 +86,8 @@ export class Game {
   private readonly feedback = createFeedback();
   private readonly particles = createParticles();
   private readonly sfx = createSfx();
+  /** 战斗循环 BGM：程序化合成，`map` 场景故意留空（跑图曲由用户自己提供）。 */
+  private readonly bgm = createBgm();
   private readonly cardChoice: CardChoice;
   private prefs: FeedbackPrefs = loadFeedbackPrefs();
   private beats: Beat[] = [];
@@ -132,6 +135,7 @@ export class Game {
     // 浏览器要求「用户手势之后」才允许出声：第一次点/按键时解锁一次就够。
     const unlockAudio = (): void => {
       this.sfx.unlock();
+      this.bgm.unlock();
       window.removeEventListener('pointerdown', unlockAudio);
       window.removeEventListener('keydown', unlockAudio);
     };
@@ -158,6 +162,7 @@ export class Game {
     this.loop.stop();
     this.detachPointer();
     this.sfx.dispose();
+    this.bgm.dispose();
   }
 
   // ---- 输入 ----
@@ -430,6 +435,10 @@ export class Game {
       }, true);
     }
 
+    // 战斗音乐跟着局面走：打着就循环，分出胜负就停（音效负责收尾）
+    if (current === 'ongoing') this.bgm.play('battle');
+    else this.bgm.stop();
+
     // 轮次真的变了才放帘幕：每轮一次，不是每次行动一次
     if (current === 'ongoing' && this.state.turn !== this.lastTurnShown) {
       this.lastTurnShown = this.state.turn;
@@ -593,10 +602,11 @@ export class Game {
     this.sfx.play('ui');
   }
 
-  /** 把开关状态灌进反馈层。顿帧不做开关（它不引起晕动）。 */
+  /** 把开关状态灌进反馈层与音频。顿帧不做开关（它不引起晕动）。 */
   private applyPrefs(): void {
     this.feedback.setOptions({ shake: this.prefs.shake, numbers: this.prefs.numbers });
     this.sfx.setEnabled(this.prefs.sfx);
+    this.bgm.setEnabled(this.prefs.music);
   }
 
   // ---- 存档 ----
