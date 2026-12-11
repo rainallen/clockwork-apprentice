@@ -4,7 +4,8 @@ import type { BattleState, UnitState } from '../core/types';
 import { CARDS } from './blueprints';
 import { occupiedTiles } from './movement';
 import { delayUnit, hastenUnit } from './timing';
-import { isAlive, unitAt } from './skills';
+import { isAlive, PUSH_IMPACT, unitAt } from './skills';
+import { blocksTile, damageProp, propAt } from './terrainState';
 
 /**
  * 卡牌结算：目标合法性 + 效果落地。
@@ -349,6 +350,15 @@ function pushAway(state: BattleState, from: Vec2, target: UnitState, steps: numb
   for (let step = 0; step < steps; step += 1) {
     const next = { x: target.pos.x + dx, y: target.pos.y + dy };
     if (!inBounds(next) || unitAt(state, next)) break;
+
+    // 撞上可破坏物件：冲击转给物件，人停下（和技能推撞同一条规则）
+    const prop = propAt(state.terrain, next.x, next.y);
+    if (prop) {
+      damageProp(state.terrain, prop.id, PUSH_IMPACT);
+      break;
+    }
+    if (blocksTile(state.terrain, next.x, next.y)) break;
+
     target.pos = next;
     moved += 1;
   }

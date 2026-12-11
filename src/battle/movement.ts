@@ -1,8 +1,10 @@
 import { BOARD_H, BOARD_W, inBounds, neighbors, parseTileKey, tileKey, type Vec2 } from '../core/grid';
 import type { BattleState } from '../core/types';
+import { terrainOccupiedTiles } from './terrainState';
 
 export function occupiedTiles(state: BattleState, exceptUnitId?: string): Set<string> {
-  const occupied = new Set<string>();
+  // 地形（墙 + 未破坏物件）和单位一样挡路：可达格与 AI 路线都靠这一份集合
+  const occupied = terrainOccupiedTiles(state.terrain);
   for (const unit of state.units) {
     if (unit.id !== exceptUnitId) occupied.add(tileKey(unit.pos));
   }
