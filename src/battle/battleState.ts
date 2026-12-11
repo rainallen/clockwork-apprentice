@@ -1,8 +1,16 @@
 import { createPiles, type CardInstance } from '../core/cards';
 import { vec, type Vec2 } from '../core/grid';
-import { STATE_VERSION, type BattleState, type SkillId, type Team, type UnitState } from '../core/types';
+import {
+  STATE_VERSION,
+  type BattleState,
+  type BattleTerrain,
+  type SkillId,
+  type Team,
+  type UnitState,
+} from '../core/types';
 import type { RunMember } from '../run/types';
 import { BLUEPRINTS, blueprintDeck } from './blueprints';
+import { ENEMY_TEMPLATES, enemyPartyFor } from './enemies';
 import { refreshIntents } from './enemyAI';
 import { startRound } from './queue';
 
@@ -163,7 +171,11 @@ const PARTY_POSITIONS: readonly Vec2[] = [vec(1, 2), vec(2, 3), vec(1, 4)];
  * 用跑图队伍开一场战斗：牌库与血量从跑图状态带进来。
  * 若成员不足 3 人（未来战损裁人），只上在场的那几个。
  */
-export function createBattleFromParty(party: readonly RunMember[], seed: number): BattleState {
+export function createBattleFromParty(
+  party: readonly RunMember[],
+  seed: number,
+  options?: { tier?: 'normal' | 'elite' | 'boss'; terrain?: BattleTerrain },
+): BattleState {
   const units: UnitState[] = [];
 
   party.slice(0, PARTY_POSITIONS.length).forEach((member, index) => {
@@ -186,20 +198,42 @@ export function createBattleFromParty(party: readonly RunMember[], seed: number)
     });
   });
 
-  for (const seedUnit of ENEMY_SEEDS) {
-    units.push({
-      id: seedUnit.id,
-      name: seedUnit.name,
-      team: 'enemy' satisfies Team,
-      blueprint: seedUnit.blueprint,
-      pos: vec(seedUnit.x, seedUnit.y),
-      hp: seedUnit.hp,
-      maxHp: seedUnit.hp,
-      speed: seedUnit.speed,
-      moveRange: seedUnit.moveRange,
-      skills: [...seedUnit.skills],
-      moved: false,
-    });
+  // 敌人按档位从模板生成：普通沿用原阵容，精英/BOSS 用 M4 的新模板
+  const tier = options?.tier ?? 'normal';
+  if (tier === 'normal') {
+    for (const seedUnit of ENEMY_SEEDS) {
+      units.push({
+        id: seedUnit.id,
+        name: seedUnit.name,
+        team: 'enemy' satisfies Team,
+        blueprint: seedUnit.blueprint,
+        pos: vec(seedUnit.x, seedUnit.y),
+        hp: seedUnit.hp,
+        maxHp: seedUnit.hp,
+        speed: seedUnit.speed,
+        moveRange: seedUnit.moveRange,
+        skills: [...seedUnit.skills],
+        moved: false,
+      });
+    }
+  } else {
+    for (const [index, spot] of enemyPartyFor(tier, seed).entries()) {
+      const template = ENEMY_TEMPLATES[spot.templateId];
+      if (!template) continue;
+      units.push({
+        id: `${template.id}-${index}`,
+        name: template.name,
+        team: 'enemy' satisfies Team,
+        blueprint: template.blueprint,
+        pos: vec(spot.x, spot.y),
+        hp: template.hp,
+        maxHp: template.hp,
+        speed: template.speed,
+        moveRange: template.moveRange,
+        skills: [...template.skills],
+        moved: false,
+      });
+    }
   }
 
   const state: BattleState = {
@@ -208,6 +242,7 @@ export function createBattleFromParty(party: readonly RunMember[], seed: number)
     queue: [],
     shuffleTick: 0,
     seed,
+    ...(options?.terrain ? { terrain: options.terrain } : {}),
     units,
   };
   startRound(state);

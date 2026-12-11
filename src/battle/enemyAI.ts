@@ -68,15 +68,20 @@ function pickTarget(enemy: UnitState, players: readonly UnitState[], range: numb
   return byDistance[0] ?? null;
 }
 
-/** 贪心靠近：每步选「离目标最近且没人站」的相邻格，走到射程内就停。 */
+/**
+ * 贪心靠近：每步选「离目标最近且没人站」的相邻格，走到射程内就停。
+ * M4 起地形会挡路，所以用「从目标出发的 BFS 距离」而不是曼哈顿距离——
+ * 否则敌人会一头顶在墙上原地打转（墙后目标的可达性只有 BFS 说得清）。
+ */
 function planPath(state: BattleState, unit: UnitState, goal: Vec2, stopDistance: number): Vec2[] {
   const blocked = occupiedTiles(state, unit.id);
+  const distance = bfsFrom(goal, blocked);
   let current = unit.pos;
   const path: Vec2[] = [];
 
   for (let step = 0; step < unit.moveRange; step += 1) {
     if (manhattan(current, goal) <= stopDistance) break;
-    const next = chooseStep(current, goal, blocked);
+    const next = stepDownhill(current, distance, blocked);
     if (!next) break;
     current = next;
     path.push(next);
@@ -85,17 +90,48 @@ function planPath(state: BattleState, unit: UnitState, goal: Vec2, stopDistance:
   return path;
 }
 
-function chooseStep(from: Vec2, goal: Vec2, blocked: ReadonlySet<string>): Vec2 | null {
+/** 从 goal 出发的 BFS（goal 本身可能被目标单位占着，所以不检查它是否可走）。 */
+function bfsFrom(goal: Vec2, blocked: ReadonlySet<string>): Map<string, number> {
+  const distance = new Map<string, number>();
+  const startKey = tileKey(goal);
+  distance.set(startKey, 0);
+  const queue: Vec2[] = [goal];
+  let head = 0;
+
+  while (head < queue.length) {
+    const current = queue[head];
+    head += 1;
+    if (!current) break;
+    const base = distance.get(tileKey(current)) ?? 0;
+    for (const next of neighbors(current)) {
+      if (!inBounds(next)) continue;
+      const key = tileKey(next);
+      if (distance.has(key)) continue;
+      // 目标格自己不走，但它的四邻只要没被占就能穿
+      if (blocked.has(key)) continue;
+      distance.set(key, base + 1);
+      queue.push(next);
+    }
+  }
+
+  return distance;
+}
+
+/** 选一个 BFS 距离更小的相邻格；没有更近的就返回 null（说明走不到）。 */
+function stepDownhill(from: Vec2, distance: ReadonlyMap<string, number>, blocked: ReadonlySet<string>): Vec2 | null {
+  const here = distance.get(tileKey(from)) ?? Number.POSITIVE_INFINITY;
   let best: Vec2 | null = null;
-  let bestDistance = Number.POSITIVE_INFINITY;
+  let bestDistance = here;
 
   for (const candidate of neighbors(from)) {
     if (!inBounds(candidate)) continue;
-    if (blocked.has(tileKey(candidate))) continue;
-    const distance = manhattan(candidate, goal);
-    if (distance < bestDistance) {
+    const key = tileKey(candidate);
+    if (blocked.has(key)) continue;
+    const value = distance.get(key);
+    if (value === undefined) continue;
+    if (value < bestDistance) {
       best = candidate;
-      bestDistance = distance;
+      bestDistance = value;
     }
   }
 

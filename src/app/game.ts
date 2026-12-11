@@ -1,4 +1,6 @@
-import { createBattleFromParty, createInitialBattle, findUnit, moveUnit } from '../battle/battleState';
+﻿import { createBattleFromParty, createInitialBattle, findUnit, moveUnit } from '../battle/battleState';
+import { buildTerrain } from '../battle/terrainState';
+import { pickTerrainFor, TERRAINS } from '../battle/terrain';
 import { applyCard, cardDef, cardTiles, needsTile } from '../battle/cards';
 import { createRng, discardHand, drawHand, pileCounts, playCard } from '../battle/deck';
 import { executeIntent, moveAlongPath, planEnemyAction, refreshIntents, warningTiles } from '../battle/enemyAI';
@@ -29,8 +31,10 @@ export interface GameOptions {
   /** 用跑图队伍开战：血量与牌库从跑图状态带进来。 */
   party?: readonly RunMember[];
   seed?: number;
-  /** 终局节点 = BOSS 战：换用 BOSS 配乐。 */
+  /** 终局节点 = BOSS 战：换用 BOSS 配乐与 BOSS 阵容。 */
   boss?: boolean;
+  /** 这张战斗用哪张地形模板；缺省按节点信息挑一张。 */
+  terrainId?: string;
   /** 胜负已定、横幅亮出后回调一次（跑图据此结算并给奖励）。 */
   onBattleEnd?: (result: 'victory' | 'defeat') => void;
 }
@@ -141,7 +145,7 @@ export class Game {
 
     // 跑图模式下由 RunFlow 提供队伍；否则沿用战斗存档 / 默认开局
     const fromParty = options.party && options.party.length > 0
-      ? createBattleFromParty(options.party, options.seed ?? 1)
+      ? this.buildBattle(options)
       : null;
     const loaded = fromParty ?? loadFromStorage() ?? createInitialBattle();
     this.state = loaded;
@@ -182,11 +186,30 @@ export class Game {
     this.loop.start();
   }
 
+  /**
+   * 按启动参数造一场战斗：队伍 + 敌方档位 + 地形。
+   * 地形模板由跑图挑好的 `terrainId` 决定；没给就按 seed 取一张非终局图。
+   */
+  private buildBattle(options: GameOptions): BattleState {
+    const party = options.party ?? [];
+    const seed = options.seed ?? 1;
+    const template =
+      (options.terrainId ? TERRAINS[options.terrainId] : undefined) ??
+      TERRAINS[pickTerrainFor({ nodeKind: 'battle', layer: 0, layerCount: 8, nodeId: `s${seed}`, seed }).id] ??
+      TERRAINS['yard'];
+    const terrain = template ? buildTerrain(template) : undefined;
+
+    return createBattleFromParty(party, seed, {
+      tier: options.boss ? 'boss' : 'normal',
+      ...(terrain ? { terrain } : {}),
+    });
+  }
+
   /** 跑图接入：用新的队伍重开一场战斗（节点切换、读档后重进都用它）。 */
   restartBattle(options: GameOptions): void {
     this.battleOptions = options;
     this.state = options.party && options.party.length > 0
-      ? createBattleFromParty(options.party, options.seed ?? 1)
+      ? this.buildBattle(options)
       : createInitialBattle();
     this.resetTransient();
     pruneQueue(this.state);

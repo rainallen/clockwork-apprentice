@@ -1,6 +1,7 @@
-import { CARDS } from '../battle/blueprints';
+﻿import { CARDS } from '../battle/blueprints';
 import { settleParty } from '../battle/battleState';
 import { cardDesc, cardLabel } from '../core/cards';
+import { pickTerrainFor } from '../battle/terrain';
 import { drawEvent } from '../run/events';
 import {
   activeParty,
@@ -138,8 +139,20 @@ export function createRunFlow(root: HTMLElement): RunFlow {
       hp: entry.maxHp,
       deck: entry.deck.map((card) => ({ ...card })),
     }));
+
+    const node = run.currentNodeId
+      ? run.map.layers.flat().find((candidate) => candidate.id === run.currentNodeId)
+      : undefined;
+    const template = pickTerrainFor({
+      nodeKind: node?.kind ?? 'battle',
+      layer: node?.layer ?? 0,
+      layerCount: run.map.layers.length,
+      nodeId: node?.id ?? `n-${run.rngTick}`,
+      seed: run.seed,
+    });
+
     const boss = isBossNode();
-    game?.restartBattle(flow.gameOptions());
+    game?.restartBattle({ ...flow.gameOptions(), terrainId: template.id });
     game?.playMusic(boss ? 'boss' : 'battle');
   }
 
