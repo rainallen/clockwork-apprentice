@@ -8,6 +8,13 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: true,
   },
+  server: {
+    watch: {
+      // 编辑器/工具写文件时会造 `.xxx.ts.<pid>.<uuid>.tmpdir/` 这类临时目录，
+      // Windows 上 watcher 撞上去会 EBUSY 把 dev server 直接带崩，这里一律忽略。
+      ignored: ['**/.*.tmpdir/**', '**/.*.tmp', '**/*.tmp'],
+    },
+  },
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],

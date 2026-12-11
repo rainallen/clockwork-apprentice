@@ -259,7 +259,7 @@ canvas.board {
   border-color: var(--line);
 }
 
-/* 抽三选一 */
+/* 抽三选一：面板本身吃点击，遮罩层放行——玩家要先能看到并点到棋盘（免费移动） */
 .card-choice {
   position: fixed;
   inset: 0;
@@ -267,7 +267,8 @@ canvas.board {
   align-items: flex-end;
   justify-content: center;
   padding: 24px;
-  background: rgba(12, 10, 14, 0.55);
+  background: rgba(12, 10, 14, 0.28);
+  pointer-events: none;
   z-index: 8;
 }
 
@@ -282,6 +283,7 @@ canvas.board {
   border: 1px solid var(--brass);
   background: var(--panel-2);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
 }
 
 .card-choice-title {

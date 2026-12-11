@@ -1,8 +1,8 @@
-﻿// @vitest-environment jsdom
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Game } from '../src/app/game';
 import { SAVE_STORAGE_KEY } from '../src/app/keys';
-import { BOARD_PX_H, BOARD_PX_W } from '../src/render/viewport';
+import { BOARD_PX_H, BOARD_PX_W, TILE } from '../src/render/viewport';
 
 /**
  * 冒烟测试：在 jsdom 里真的把 Game 装起来，走一遍「渲染 → 敌方节拍 → 抽三选一 → 放弃」。
@@ -83,6 +83,17 @@ function advanceToPlayerTurn(): void {
   }
 }
 
+/** 模拟点棋盘某一格。 */
+function tap(canvas: HTMLCanvasElement, x: number, y: number): void {
+  canvas.dispatchEvent(
+    new PointerEvent('pointerdown', {
+      clientX: x * TILE + TILE / 2,
+      clientY: y * TILE + TILE / 2,
+      bubbles: true,
+    }),
+  );
+}
+
 beforeEach(() => {
   localStorage.clear();
   document.body.innerHTML = '';
@@ -161,6 +172,43 @@ describe('Game 冒烟', () => {
     const remount = mount();
     const shake2 = remount.root.querySelector<HTMLInputElement>('[data-toggle="shake"]');
     expect(shake2?.checked).toBe(false);
+  });
+
+  it('免费移动：点可达格会走位，但不消耗这次行动与手牌', () => {
+    const { root, game } = mount();
+    game.start();
+    advanceToPlayerTurn();
+
+    const canvas = root.querySelector<HTMLCanvasElement>('canvas.board');
+    expect(canvas).not.toBeNull();
+    if (!canvas) return;
+
+    const before = save();
+    const activeId = before.queue[0];
+    const active = before.units.find((unit) => unit.id === activeId);
+    expect(active).toBeDefined();
+    if (!active) return;
+
+    // 找一个空邻格（我方起始站位周围必有空格）
+    const occupied = new Set(before.units.map((unit) => `${unit.pos.x},${unit.pos.y}`));
+    const candidates = [
+      { x: active.pos.x + 1, y: active.pos.y },
+      { x: active.pos.x - 1, y: active.pos.y },
+      { x: active.pos.x, y: active.pos.y + 1 },
+      { x: active.pos.x, y: active.pos.y - 1 },
+    ].filter((tile) => tile.x >= 0 && tile.x < 8 && tile.y >= 0 && tile.y < 6);
+    const target = candidates.find((tile) => !occupied.has(`${tile.x},${tile.y}`));
+    expect(target).toBeDefined();
+    if (!target) return;
+
+    tap(canvas, target.x, target.y);
+
+    const after = save();
+    const moved = after.units.find((unit) => unit.id === activeId);
+    expect(moved?.pos).toEqual(target);
+    // 行动没结束：还是同一个单位在行动，面板还挂着
+    expect(after.queue[0]).toBe(activeId);
+    expect(root.querySelector('.card-choice')?.hasAttribute('hidden')).toBe(false);
   });
 
   it('开局会放一次回合帘幕，随后自动收起', async () => {

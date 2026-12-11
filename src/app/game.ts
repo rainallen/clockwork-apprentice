@@ -1,7 +1,8 @@
-import { createInitialBattle, findUnit } from '../battle/battleState';
+import { createInitialBattle, findUnit, moveUnit } from '../battle/battleState';
 import { applyCard, cardDef, cardTiles } from '../battle/cards';
 import { createRng, discardHand, drawHand, pileCounts, playCard } from '../battle/deck';
 import { executeIntent, moveAlongPath, planEnemyAction, refreshIntents, warningTiles } from '../battle/enemyAI';
+import { reachableTiles } from '../battle/movement';
 import { activeUnit, finishActivation, outcome, pruneQueue } from '../battle/queue';
 import { isAlive, unitAt } from '../battle/skills';
 import { createSfx } from '../audio/sfx';
@@ -45,9 +46,6 @@ interface Beat {
   revealsOutcome?: boolean;
 }
 
-/** 空集合常量：renderBoard 只在有内容时才画，省一次分配。 */
-const EMPTY_TILES: ReadonlySet<string> = new Set<string>();
-
 /** 三选一面板里每张牌的目标提示。 */
 function hintFor(def: CardDef): string {
   switch (def.target) {
@@ -77,6 +75,8 @@ export class Game {
   private inspectedUnitId: string | null = null;
   /** 已经选中、还在等玩家点目标的那张牌。 */
   private pendingCard: { def: CardDef; instance: CardInstance } | null = null;
+  /** 本次激活内可走的空格（免费移动一次，移动不结束行动）。 */
+  private reachable: Set<string> = new Set();
   private targets: Set<string> = new Set();
   private animation: MoveAnimation | null = null;
   /** 出手前倾的临时位移（纯视觉，和移动补间一样只影响绘制）。 */
@@ -182,10 +182,14 @@ export class Game {
       return;
     }
 
-    // 已选牌、在等目标：点合法格就结算，点别处取消并回到三选一
+    // 已选牌、在等目标：点合法格就结算；点可达空格就顺手走位；点别处取消回面板
     if (this.pendingCard) {
       if (this.targets.has(tileKey(tile))) {
         this.playCardAt(this.pendingCard, tile);
+        return;
+      }
+      if (!active.moved && this.reachable.has(tileKey(tile))) {
+        this.moveActive(active, tile);
         return;
       }
       this.cancelPendingCard();
@@ -193,6 +197,23 @@ export class Game {
       return;
     }
 
+    // 免费移动：每次激活一次，移动不结束行动（出牌才结束）
+    if (!active.moved && this.reachable.has(tileKey(tile))) {
+      this.moveActive(active, tile);
+      return;
+    }
+
+    this.refresh();
+  }
+
+  private moveActive(unit: UnitState, to: Vec2): void {
+    this.animation = { unitId: unit.id, from: unit.pos, to, elapsed: 0 };
+    moveUnit(this.state, unit.id, to);
+    this.sfx.play('move');
+    // 走位会改变敌人的可达目标与卡牌的目标集合，两者都立刻重算
+    refreshIntents(this.state);
+    if (this.pendingCard) this.targets = cardTiles(this.state, unit.id, this.pendingCard.def);
+    this.autosave();
     this.refresh();
   }
 
@@ -375,7 +396,17 @@ export class Game {
       this.cardChoice.hide();
     }
 
-    if (!this.pendingCard) this.targets = new Set();
+    // 免费移动的可达格：每激活一次，走完就没了
+    this.reachable = new Set();
+    if (myTurn && active && !active.moved) {
+      this.reachable = reachableTiles(this.state, active.id);
+    }
+
+    if (this.pendingCard && active) {
+      this.targets = cardTiles(this.state, active.id, this.pendingCard.def);
+    } else {
+      this.targets = new Set();
+    }
 
     this.hud.setTurn(this.state.turn);
     this.hud.setQueue(this.buildQueueView());
@@ -634,6 +665,7 @@ export class Game {
     this.outcomeRevealed = false;
     this.pendingCard = null;
     this.inspectedUnitId = null;
+    this.reachable = new Set();
     this.targets = new Set();
     this.cardChoice.hide();
   }
@@ -689,8 +721,7 @@ export class Game {
       hover: this.hover,
       activeUnitId: this.state.queue[0] ?? null,
       selectedUnitId: this.inspectedUnitId,
-      // M2 起走位由牌决定，没有「手动移动高亮」这回事了
-      reachable: EMPTY_TILES,
+      reachable: this.reachable,
       targets: this.targets,
       warnings: warningTiles(this.state),
       offsets: this.buildOffsets(),
