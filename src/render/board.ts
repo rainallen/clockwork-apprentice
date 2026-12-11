@@ -123,6 +123,7 @@ function drawUnit(ctx: CanvasRenderingContext2D, unit: UnitState, view: RenderVi
   const baseY = Math.round(unit.pos.y * TILE + (offset?.y ?? 0));
   const isActive = view.activeUnitId === unit.id;
   const isSelected = view.selectedUnitId === unit.id;
+  const style = spriteStyle(unit);
 
   if (isSelected) {
     ctx.strokeStyle = PALETTE.brassLight;
@@ -131,22 +132,23 @@ function drawUnit(ctx: CanvasRenderingContext2D, unit: UnitState, view: RenderVi
   }
 
   const dim = unit.team === 'player' && unit.moved && !isActive;
+  const flash = view.flashes.get(unit.id) ?? 0;
   ctx.save();
   if (dim) ctx.globalAlpha = 0.5;
 
-  // 影子 + 身体（22×22，落在格子正中）
-  const bodyX = baseX + 5;
-  const bodyY = baseY + 6;
-  ctx.fillStyle = PALETTE.shadow;
-  ctx.fillRect(bodyX + 1, bodyY + 22, 20, 3);
+  // 立在格子中下部的方块，尺寸按蓝图区分（M5 换正式 sprite 前先靠这个分辨谁是谁）
+  const size = style.size;
+  const bodyX = baseX + Math.floor((TILE - size) / 2);
+  const bodyY = baseY + Math.floor((TILE - size) / 2) - 1;
 
-  if (unit.team === 'player') drawPlayerSprite(ctx, bodyX, bodyY);
-  else drawEnemySprite(ctx, bodyX, bodyY);
+  ctx.fillStyle = PALETTE.shadow;
+  ctx.fillRect(bodyX + 1, bodyY + size + 1, size - 2, 3);
+
+  drawSprite(ctx, style, bodyX, bodyY);
 
   // 血条抖动只跟闪白的前半段（约 100ms）：读得出「这一下打到了」，又不至于一直在抖
-  const flash = view.flashes.get(unit.id) ?? 0;
   const jitter = flash > 0.5 ? (Math.round(flash * 37) % 3) - 1 : 0;
-  drawHpBar(ctx, unit, bodyX + jitter, bodyY + 24);
+  drawHpBar(ctx, unit, bodyX + jitter, bodyY + size + 2, size);
   ctx.restore();
 
   if (isActive) drawActiveBrackets(ctx, baseX, baseY);
@@ -154,6 +156,161 @@ function drawUnit(ctx: CanvasRenderingContext2D, unit: UnitState, view: RenderVi
   if (flash > 0) {
     ctx.fillStyle = `rgba(232, 220, 192, ${(flash * 0.65).toFixed(3)})`;
     ctx.fillRect(baseX + 2, baseY + 2, TILE - 4, TILE - 4);
+  }
+}
+
+/**
+ * 每个蓝图的方块外形：尺寸 + 三色 + 一个徽记。
+ * 这不是正式美术（M5 才换 sprite），目的是让三个角色不靠名字也能分辨。
+ */
+interface SpriteStyle {
+  size: number;
+  body: string;
+  dark: string;
+  trim: string;
+  core: string;
+  emblem: 'gear' | 'bolt' | 'plate' | 'mite' | 'rat' | 'boiler';
+}
+
+const SPRITES: Record<string, SpriteStyle> = {
+  apprentice: {
+    size: 22,
+    body: PALETTE.brass,
+    dark: PALETTE.brassDark,
+    trim: PALETTE.brassLight,
+    core: PALETTE.steel,
+    emblem: 'gear',
+  },
+  gearling: {
+    size: 18,
+    body: PALETTE.steelLight,
+    dark: PALETTE.steel,
+    trim: PALETTE.glow,
+    core: PALETTE.brassLight,
+    emblem: 'bolt',
+  },
+  sentry: {
+    size: 24,
+    body: PALETTE.steel,
+    dark: PALETTE.grout,
+    trim: PALETTE.brass,
+    core: PALETTE.steelLight,
+    emblem: 'plate',
+  },
+  rustmite: {
+    size: 20,
+    body: PALETTE.rust,
+    dark: PALETTE.ink,
+    trim: PALETTE.rustLight,
+    core: PALETTE.glow,
+    emblem: 'mite',
+  },
+  cograt: {
+    size: 16,
+    body: PALETTE.rustLight,
+    dark: PALETTE.rust,
+    trim: PALETTE.steel,
+    core: PALETTE.glow,
+    emblem: 'rat',
+  },
+  boiler: {
+    size: 24,
+    body: PALETTE.rust,
+    dark: PALETTE.ink,
+    trim: PALETTE.steelLight,
+    core: PALETTE.blood,
+    emblem: 'boiler',
+  },
+};
+
+function spriteStyle(unit: UnitState): SpriteStyle {
+  const found = SPRITES[unit.blueprint];
+  if (found) return found;
+  // 未知蓝图：退回按阵营的默认外形，不要因为数据缺失就画不出来
+  return unit.team === 'player'
+    ? { size: 22, body: PALETTE.brass, dark: PALETTE.brassDark, trim: PALETTE.brassLight, core: PALETTE.steel, emblem: 'gear' }
+    : { size: 20, body: PALETTE.rust, dark: PALETTE.ink, trim: PALETTE.rustLight, core: PALETTE.glow, emblem: 'mite' };
+}
+
+/** 方块本体 + 徽记，全部整数像素硬边，不碰渐变与圆角。 */
+function drawSprite(ctx: CanvasRenderingContext2D, style: SpriteStyle, x: number, y: number): void {
+  const { size } = style;
+
+  ctx.fillStyle = PALETTE.ink;
+  ctx.fillRect(x, y, size, size);
+  ctx.fillStyle = style.dark;
+  ctx.fillRect(x + 1, y + 1, size - 2, size - 2);
+  ctx.fillStyle = style.body;
+  ctx.fillRect(x + 2, y + 2, size - 4, size - 4);
+  ctx.fillStyle = style.trim;
+  ctx.fillRect(x + 2, y + 2, size - 4, 2);
+
+  drawEmblem(ctx, style, x, y);
+}
+
+function drawEmblem(ctx: CanvasRenderingContext2D, style: SpriteStyle, x: number, y: number): void {
+  const { size } = style;
+  const cx = x + Math.floor(size / 2);
+  const cy = y + Math.floor(size / 2);
+
+  switch (style.emblem) {
+    case 'gear': {
+      // 黄铜齿轮：四向齿 + 钢芯
+      ctx.fillStyle = style.body;
+      ctx.fillRect(cx - 3, y - 2, 6, 3);
+      ctx.fillRect(cx - 3, y + size - 1, 6, 3);
+      ctx.fillRect(x - 2, cy - 3, 3, 6);
+      ctx.fillRect(x + size - 1, cy - 3, 3, 6);
+      ctx.fillStyle = style.core;
+      ctx.fillRect(cx - 3, cy - 3, 6, 6);
+      break;
+    }
+    case 'bolt': {
+      // 斜向铆条 + 亮点：小而快的齿轮崽
+      ctx.fillStyle = style.trim;
+      ctx.fillRect(cx - 4, cy - 1, 8, 2);
+      ctx.fillRect(cx - 1, cy - 4, 2, 8);
+      ctx.fillStyle = style.core;
+      ctx.fillRect(cx - 1, cy - 1, 2, 2);
+      break;
+    }
+    case 'plate': {
+      // 横向护板 + 两颗铆钉：慢而硬的哨兵
+      ctx.fillStyle = style.trim;
+      ctx.fillRect(x + 2, cy - 3, size - 4, 6);
+      ctx.fillStyle = style.core;
+      ctx.fillRect(x + 4, cy - 1, 2, 2);
+      ctx.fillRect(x + size - 6, cy - 1, 2, 2);
+      break;
+    }
+    case 'mite': {
+      // 钢眼缝 + 一点火星：锈蚀虫
+      ctx.fillStyle = style.trim;
+      ctx.fillRect(x + 4, cy - 2, size - 8, 4);
+      ctx.fillStyle = style.core;
+      ctx.fillRect(x + 5, cy - 1, 3, 2);
+      break;
+    }
+    case 'rat': {
+      // 两只发光眼睛：齿轮鼠
+      ctx.fillStyle = PALETTE.ink;
+      ctx.fillRect(x + 3, cy - 3, size - 6, 6);
+      ctx.fillStyle = style.core;
+      ctx.fillRect(x + 5, cy - 1, 2, 2);
+      ctx.fillRect(x + size - 7, cy - 1, 2, 2);
+      break;
+    }
+    case 'boiler': {
+      // 腰上铁箍 + 一颗红色锅炉灯：锅炉壳
+      ctx.fillStyle = style.trim;
+      ctx.fillRect(x + 2, cy - 2, size - 4, 5);
+      ctx.fillStyle = style.core;
+      ctx.fillRect(cx - 2, cy - 1, 4, 3);
+      break;
+    }
+    default: {
+      break;
+    }
   }
 }
 
@@ -196,57 +353,14 @@ function forEachTile(tiles: ReadonlySet<string>, visit: (x: number, y: number) =
   }
 }
 
-/** 齿轮形：黄铜方身 + 四向齿 + 钢芯。 */
-function drawPlayerSprite(ctx: CanvasRenderingContext2D, x: number, y: number): void {
-  ctx.fillStyle = PALETTE.ink;
-  ctx.fillRect(x, y, 22, 22);
-  ctx.fillStyle = PALETTE.brassDark;
-  ctx.fillRect(x + 1, y + 1, 20, 20);
-  ctx.fillStyle = PALETTE.brass;
-  ctx.fillRect(x + 3, y + 3, 16, 16);
-  ctx.fillStyle = PALETTE.brassLight;
-  ctx.fillRect(x + 3, y + 3, 16, 2);
-  ctx.fillRect(x + 3, y + 3, 2, 16);
-  // 四向齿
-  ctx.fillStyle = PALETTE.brass;
-  ctx.fillRect(x + 8, y - 2, 6, 3);
-  ctx.fillRect(x + 8, y + 21, 6, 3);
-  ctx.fillRect(x - 2, y + 8, 3, 6);
-  ctx.fillRect(x + 21, y + 8, 3, 6);
-  // 钢芯
-  ctx.fillStyle = PALETTE.steel;
-  ctx.fillRect(x + 8, y + 8, 6, 6);
-  ctx.fillStyle = PALETTE.steelLight;
-  ctx.fillRect(x + 9, y + 9, 2, 2);
-}
-
-/** 锈壳：铁锈梯形身 + 钢眼缝。 */
-function drawEnemySprite(ctx: CanvasRenderingContext2D, x: number, y: number): void {
-  ctx.fillStyle = PALETTE.ink;
-  ctx.fillRect(x + 1, y + 2, 20, 20);
-  ctx.fillStyle = PALETTE.rust;
-  ctx.fillRect(x + 2, y + 3, 18, 18);
-  ctx.fillStyle = PALETTE.rustLight;
-  ctx.fillRect(x + 2, y + 3, 18, 3);
-  // 下缘收窄，剪影和玩家区分开
-  ctx.fillStyle = PALETTE.ink;
-  ctx.fillRect(x + 1, y + 20, 4, 2);
-  ctx.fillRect(x + 17, y + 20, 4, 2);
-  // 钢眼缝
-  ctx.fillStyle = PALETTE.steel;
-  ctx.fillRect(x + 5, y + 9, 12, 4);
-  ctx.fillStyle = PALETTE.glow;
-  ctx.fillRect(x + 6, y + 10, 3, 1);
-}
-
-function drawHpBar(ctx: CanvasRenderingContext2D, unit: UnitState, x: number, y: number): void {
-  const width = 22;
+function drawHpBar(ctx: CanvasRenderingContext2D, unit: UnitState, x: number, y: number, width: number): void {
+  const barWidth = Math.max(16, width);
   const ratio = unit.maxHp > 0 ? Math.max(0, Math.min(1, unit.hp / unit.maxHp)) : 0;
   ctx.fillStyle = PALETTE.ink;
-  ctx.fillRect(x, y, width, 4);
+  ctx.fillRect(x, y, barWidth, 4);
   ctx.fillStyle = PALETTE.grout;
-  ctx.fillRect(x + 1, y + 1, width - 2, 2);
-  const fillWidth = Math.round((width - 2) * ratio);
+  ctx.fillRect(x + 1, y + 1, barWidth - 2, 2);
+  const fillWidth = Math.round((barWidth - 2) * ratio);
   if (fillWidth > 0) {
     ctx.fillStyle = unit.team === 'player' ? PALETTE.brassLight : PALETTE.blood;
     ctx.fillRect(x + 1, y + 1, fillWidth, 2);

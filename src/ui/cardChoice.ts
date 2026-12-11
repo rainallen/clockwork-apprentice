@@ -21,6 +21,8 @@ export interface CardChoiceHandlers {
   onPick(index: number): void;
   /** 点「放弃/待机」。 */
   onSkip(): void;
+  /** 点 × 或按 Esc：只是暂时收起面板，手牌还在（不同于放弃）。 */
+  onDismiss(): void;
 }
 
 export interface CardChoice {
@@ -35,6 +37,7 @@ export interface CardChoice {
 /** 面板内部结构；外层 .card-choice 由组件自己建，便于挂在任意 root 里。 */
 const PANEL_TEMPLATE = `
   <div class="card-choice-panel">
+    <button type="button" class="card-choice-close" aria-label="暂时收起手牌">×</button>
     <h2 class="card-choice-title" id="__TITLE_ID__">抽牌</h2>
     <ul class="card-list"></ul>
     <button type="button" class="btn card-skip">放弃这次行动</button>
@@ -66,6 +69,8 @@ export function createCardChoice(root: HTMLElement, handlers: CardChoiceHandlers
   const title = must<HTMLElement>(overlay, '.card-choice-title');
   const list = must<HTMLElement>(overlay, '.card-list');
   const skipButton = must<HTMLButtonElement>(overlay, '.card-skip');
+  const closeButton = must<HTMLButtonElement>(overlay, '.card-choice-close');
+  closeButton.addEventListener('click', () => handlers.onDismiss());
 
   /** 当前这手牌（供键盘序号使用）；隐藏后清空，避免点到上一手。 */
   let current: readonly CardOptionView[] = [];
@@ -74,7 +79,8 @@ export function createCardChoice(root: HTMLElement, handlers: CardChoiceHandlers
     if (overlay.hidden) return;
     if (event.key === 'Escape') {
       event.preventDefault();
-      handlers.onSkip();
+      // Esc 只是收起，不等于放弃（放弃是不可逆的，别让一个误按就丢掉整手牌）
+      handlers.onDismiss();
       return;
     }
     const digit = Number.parseInt(event.key, 10);

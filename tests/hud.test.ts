@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+﻿// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHud, type HudHandlers } from '../src/ui/hud';
 
@@ -22,6 +22,7 @@ function setup(overrides: Partial<HudHandlers> = {}): {
     },
     onExport: () => {},
     onImport: () => {},
+    onShowCards: () => {},
     onNewRun: () => {
       calls.newRun += 1;
     },
@@ -67,7 +68,8 @@ describe('HUD 按钮接线', () => {
       onWait: () => {},
       onExport: () => {},
       onImport: () => {},
-      onNewRun: () => {},
+      onShowCards: () => {},
+    onNewRun: () => {},
       onOutcomeRestart: () => {},
       onToggleFeedback: () => {},
     });

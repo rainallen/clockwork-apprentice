@@ -79,6 +79,8 @@ export class Game {
   /** 本次激活内可走的空格（免费移动一次，移动不结束行动）。 */
   private reachable: Set<string> = new Set();
   private targets: Set<string> = new Set();
+  /** 玩家用 × 暂时收起了手牌面板（手牌还在，只是不挡视线）。 */
+  private panelDismissed = false;
   private animation: MoveAnimation | null = null;
   /** 出手前倾的临时位移（纯视觉，和移动补间一样只影响绘制）。 */
   private lunge: { unitId: string; dir: Vec2; elapsed: number } | null = null;
@@ -110,11 +112,13 @@ export class Game {
       onImport: (file) => void this.importSave(file),
       onNewRun: () => this.newRun(),
       onOutcomeRestart: () => this.restartFromOutcome(),
+      onShowCards: () => this.showCards(),
       onToggleFeedback: (kind, on) => this.toggleFeedback(kind, on),
     });
     this.cardChoice = createCardChoice(root, {
       onPick: (index) => this.pickCard(index),
       onSkip: () => this.skipAction(),
+      onDismiss: () => this.dismissCards(),
     });
     this.viewport = createViewport(this.hud.canvas);
     this.applyPrefs();
@@ -257,6 +261,21 @@ export class Game {
     this.targets = new Set();
   }
 
+  /** × / Esc：只是把手牌面板收起来，手牌一张不少（和「放弃行动」是两件事）。 */
+  private dismissCards(): void {
+    this.panelDismissed = true;
+    this.cardChoice.hide();
+    this.hud.notify('手牌已收起——点「看牌」可再展开');
+  }
+
+  private showCards(): void {
+    const active = activeUnit(this.state);
+    if (!active || active.team !== 'player' || !active.cards) return;
+    this.panelDismissed = false;
+    this.sfx.play('ui');
+    this.refresh();
+  }
+
   // ---- 行动结算 ----
 
   /** 打出这张牌：结算 → 弃牌 → 反馈 → 结束行动。tile 为空表示无目标牌。 */
@@ -380,6 +399,8 @@ export class Game {
   }
 
   private endActivation(): void {
+    // 换人了，「收起手牌」的状态不带到下一个单位
+    this.panelDismissed = false;
     pruneQueue(this.state);
     finishActivation(this.state);
     refreshIntents(this.state);
@@ -397,7 +418,8 @@ export class Game {
     // 轮到我方：保证手里有 3 张（没抽过就抽），并把三选一面板亮出来
     if (myTurn && active?.cards) {
       this.ensureHand(active);
-      if (!this.pendingCard) this.openCardChoice(active);
+      if (this.pendingCard || this.panelDismissed) this.cardChoice.hide();
+      else this.openCardChoice(active);
     } else {
       this.cardChoice.hide();
     }
@@ -418,10 +440,7 @@ export class Game {
     this.hud.setQueue(this.buildQueueView());
     const inspected = this.inspectedUnit() ?? (this.inspectedUnitId ? null : active);
     this.hud.setInspector(inspected ?? null);
-    this.hud.setPiles(
-      active?.cards ? pileCounts(active.cards) : { deck: 0, discard: 0, hand: 0 },
-      myTurn,
-    );
+    this.hud.setPiles(active?.cards ? pileCounts(active.cards) : null, myTurn);
     this.hud.setSaveTime(this.lastSaveAt);
 
     // 胜负横幅延迟亮：最后一击的顿帧/碎屑/飘字先演完（结算停顿）
@@ -688,6 +707,7 @@ export class Game {
     this.lastOutcome = 'ongoing';
     this.outcomeRevealed = false;
     this.pendingCard = null;
+    this.panelDismissed = false;
     this.inspectedUnitId = null;
     this.reachable = new Set();
     this.targets = new Set();

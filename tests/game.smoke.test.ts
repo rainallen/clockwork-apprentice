@@ -211,6 +211,45 @@ describe('Game 冒烟', () => {
     expect(root.querySelector('.card-choice')?.hasAttribute('hidden')).toBe(false);
   });
 
+  it('点 × 收手牌不弃牌，「看牌」能再展开', () => {
+    const { root, game } = mount();
+    game.start();
+    advanceToPlayerTurn();
+
+    const pilesOf = (): { hand: number[]; deck: number; discard: number } => {
+      const state = JSON.parse(localStorage.getItem(SAVE_STORAGE_KEY) ?? '{}') as {
+        queue: string[];
+        units: Array<{ id: string; cards?: { deck: unknown[]; discard: unknown[]; hand: unknown[] } }>;
+      };
+      const activeId = state.queue[0];
+      const unit = state.units.find((candidate) => candidate.id === activeId);
+      return {
+        hand: (unit?.cards?.hand ?? []).map((_, index) => index),
+        deck: unit?.cards?.deck.length ?? 0,
+        discard: unit?.cards?.discard.length ?? 0,
+      };
+    };
+
+    const before = pilesOf();
+    expect(before.hand).toHaveLength(3);
+
+    const close = root.querySelector<HTMLButtonElement>('.card-choice-close');
+    expect(close).not.toBeNull();
+    close?.click();
+
+    // 收起了，但手牌一张没少
+    expect(root.querySelector('.card-choice')?.hasAttribute('hidden')).toBe(true);
+    const afterDismiss = pilesOf();
+    expect(afterDismiss.hand).toHaveLength(3);
+    expect(afterDismiss.discard).toBe(before.discard);
+
+    // 「看牌」重新展开
+    const showCards = root.querySelector<HTMLButtonElement>('[data-action="cards"]');
+    expect(showCards).not.toBeNull();
+    showCards?.click();
+    expect(root.querySelector('.card-choice')?.hasAttribute('hidden')).toBe(false);
+  });
+
   it('开局会放一次回合帘幕，随后自动收起', async () => {
     const { root, game } = mount();
     game.start();

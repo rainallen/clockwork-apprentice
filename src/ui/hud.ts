@@ -7,6 +7,8 @@ export interface HudHandlers {
   onExport(): void;
   onImport(file: File): void;
   onNewRun(): void;
+  /** 重新展开被 × 收起的手牌面板。 */
+  onShowCards(): void;
   /**
    * 结局横幅上的「再来一局」。
    * 和底栏的「新开一局」分开：结局时已经没有进度可丢，不需要弹确认框
@@ -32,8 +34,8 @@ export interface Hud {
   setTurn(turn: number): void;
   setQueue(entries: readonly QueueEntry[]): void;
   setInspector(unit: UnitState | null): void;
-  /** 牌库 / 弃牌堆 / 手牌数量（M2：我方行动靠牌，不再有固定技能栏）。 */
-  setPiles(counts: { deck: number; discard: number; hand: number }, enabled: boolean): void;
+  /** 牌库 / 弃牌堆 / 手牌数量；null 表示当前不是我方行动（显示「—」而不是 0）。 */
+  setPiles(counts: { deck: number; discard: number; hand: number } | null, enabled: boolean): void;
   setSaveTime(at: Date | null): void;
   notify(message: string): void;
   setOutcome(outcome: Outcome): void;
@@ -64,6 +66,7 @@ const TEMPLATE = `
   <footer class="hud-bottom">
     <div class="pile-bar" data-piles></div>
     <div class="hud-actions">
+      <button type="button" class="btn" data-action="cards">看牌</button>
       <button type="button" class="btn" data-action="wait">放弃行动</button>
       <button type="button" class="btn" data-action="export">导出存档</button>
       <button type="button" class="btn" data-action="import">导入存档</button>
@@ -123,6 +126,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
   };
 
   bind('wait', handlers.onWait);
+  bind('cards', handlers.onShowCards);
   bind('export', handlers.onExport);
   bind('new-run', handlers.onNewRun);
   bind('import', () => fileInput.click());
@@ -193,11 +197,12 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
       renderInspector(unit);
     },
     setPiles(counts, enabled) {
-      pileBar.innerHTML = `
-        <span class="pile-chip${enabled ? '' : ' pile-chip-muted'}">牌库 <b>${counts.deck}</b></span>
-        <span class="pile-chip${enabled ? '' : ' pile-chip-muted'}">弃牌 <b>${counts.discard}</b></span>
-        <span class="pile-chip${enabled ? '' : ' pile-chip-muted'}">手牌 <b>${counts.hand}</b></span>
-      `;
+      const show = (value: number | undefined, label: string): string =>
+        `<span class="pile-chip${enabled ? '' : ' pile-chip-muted'}">${label} <b>${value ?? '—'}</b></span>`;
+      pileBar.innerHTML =
+        counts === null
+          ? `${show(undefined, '牌库')}${show(undefined, '弃牌')}${show(undefined, '手牌')}`
+          : `${show(counts.deck, '牌库')}${show(counts.discard, '弃牌')}${show(counts.hand, '手牌')}`;
     },
     setSaveTime(at) {
       saveLabel.textContent = at ? `自动存档：${formatTime(at)}` : '自动存档：失败';

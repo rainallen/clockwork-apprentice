@@ -28,6 +28,7 @@ interface Harness {
   root: HTMLElement;
   onPick: ReturnType<typeof vi.fn<(index: number) => void>>;
   onSkip: ReturnType<typeof vi.fn<() => void>>;
+  onDismiss: ReturnType<typeof vi.fn<() => void>>;
   choice: CardChoice;
   overlay: HTMLElement;
 }
@@ -39,13 +40,15 @@ function setup(): Harness {
 
   const onPick = vi.fn<(index: number) => void>();
   const onSkip = vi.fn<() => void>();
-  const handlers: CardChoiceHandlers = { onPick, onSkip };
+  const onDismiss = vi.fn<() => void>();
+  const handlers: CardChoiceHandlers = { onPick, onSkip, onDismiss };
   const choice = createCardChoice(root, handlers);
 
   return {
     root,
     onPick,
     onSkip,
+    onDismiss,
     choice,
     overlay: root.querySelector<HTMLElement>('.card-choice') as HTMLElement,
   };
@@ -199,12 +202,25 @@ describe('抽三选一：隐藏与键盘', () => {
     expect(onPick).toHaveBeenCalledWith(1);
   });
 
-  it('Esc 触发 onSkip', () => {
-    const { choice, onSkip } = setup();
+  it('Esc 只是收起面板（onDismiss），不等于放弃手牌', () => {
+    const { choice, onSkip, onDismiss } = setup();
     choice.show({ title: '选一张', options: makeOptions(3) });
 
     press('Escape');
-    expect(onSkip).toHaveBeenCalledTimes(1);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(onSkip).not.toHaveBeenCalled();
+  });
+
+  it('点 × 同样只收起，不触发放弃', () => {
+    const { root, choice, onSkip, onDismiss } = setup();
+    choice.show({ title: '选一张', options: makeOptions(3) });
+
+    const close = root.querySelector<HTMLButtonElement>('.card-choice-close');
+    expect(close).not.toBeNull();
+    close?.click();
+
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(onSkip).not.toHaveBeenCalled();
   });
 
   it('重新 show 后键盘重新生效', () => {

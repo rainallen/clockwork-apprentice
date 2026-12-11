@@ -277,6 +277,7 @@ canvas.board {
 }
 
 .card-choice-panel {
+  position: relative;
   width: 100%;
   max-width: 720px;
   padding: 16px 18px 18px;
@@ -284,6 +285,29 @@ canvas.board {
   background: var(--panel-2);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
   pointer-events: auto;
+}
+
+/* 右上角的 ×：只是把手牌收起来看棋盘，不弃牌 */
+.card-choice-close {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--brass-dark);
+  background: #17141c;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.card-choice-close:hover {
+  border-color: var(--brass-light);
+  color: var(--brass-light);
 }
 
 .card-choice-title {
