@@ -1,4 +1,4 @@
-import { createInitialBattle, findUnit, moveUnit } from '../battle/battleState';
+import { createBattleFromParty, createInitialBattle, findUnit, moveUnit } from '../battle/battleState';
 import { applyCard, cardDef, cardTiles } from '../battle/cards';
 import { createRng, discardHand, drawHand, pileCounts, playCard } from '../battle/deck';
 import { executeIntent, moveAlongPath, planEnemyAction, refreshIntents, warningTiles } from '../battle/enemyAI';
@@ -11,6 +11,7 @@ import type { CardDef, CardInstance } from '../core/cards';
 import { cardDesc, cardLabel } from '../core/cards';
 import { tileKey, type Vec2 } from '../core/grid';
 import type { BattleState, Outcome, UnitState } from '../core/types';
+import type { RunMember } from '../run/types';
 import { attachPointer } from '../input/pointer';
 import { renderBoard, type RenderView } from '../render/board';
 import { createFeedback } from '../render/feedback';
@@ -22,6 +23,15 @@ import { createCardChoice, type CardChoice } from '../ui/cardChoice';
 import { createHud, type Hud, type QueueEntry } from '../ui/hud';
 import { FixedStepLoop } from './loop';
 import { loadFeedbackPrefs, saveFeedbackPrefs, type FeedbackPrefs } from './settings';
+
+/** 战斗的启动参数：M3 起由跑图（RunFlow）提供队伍与回调。 */
+export interface GameOptions {
+  /** 用跑图队伍开战：血量与牌库从跑图状态带进来。 */
+  party?: readonly RunMember[];
+  seed?: number;
+  /** 胜负已定、横幅亮出后回调一次（跑图据此结算并给奖励）。 */
+  onBattleEnd?: (result: 'victory' | 'defeat') => void;
+}
 
 const MOVE_ANIM_SECONDS = 0.18;
 /** 出手前倾：攻击者朝目标方向顶 2-3px，约 80ms 回位（静止帧也读得出谁在打谁）。 */
@@ -104,8 +114,11 @@ export class Game {
   private lastOutcome: Outcome = 'ongoing';
   /** 结算停顿结束、横幅真正亮出来。 */
   private outcomeRevealed = false;
+  /** 本场战斗的启动参数（重开同一场战斗要用它）。 */
+  private battleOptions: GameOptions;
 
-  constructor(root: HTMLElement) {
+  constructor(root: HTMLElement, options: GameOptions = {}) {
+    this.battleOptions = options;
     this.hud = createHud(root, {
       onWait: () => this.skipAction(),
       onExport: () => this.exportSave(),
@@ -124,8 +137,12 @@ export class Game {
     this.applyPrefs();
     this.hud.setFeedbackPrefs(this.prefs);
 
-    const loaded = loadFromStorage();
-    this.state = loaded ?? createInitialBattle();
+    // 跑图模式下由 RunFlow 提供队伍；否则沿用战斗存档 / 默认开局
+    const fromParty = options.party && options.party.length > 0
+      ? createBattleFromParty(options.party, options.seed ?? 1)
+      : null;
+    const loaded = fromParty ?? loadFromStorage() ?? createInitialBattle();
+    this.state = loaded;
     // 存档里的意图可能来自旧版规划逻辑，读档后统一重算一遍。
     pruneQueue(this.state);
     refreshIntents(this.state);
@@ -161,6 +178,24 @@ export class Game {
 
   start(): void {
     this.loop.start();
+  }
+
+  /** 跑图接入：用新的队伍重开一场战斗（节点切换、读档后重进都用它）。 */
+  restartBattle(options: GameOptions): void {
+    this.battleOptions = options;
+    this.state = options.party && options.party.length > 0
+      ? createBattleFromParty(options.party, options.seed ?? 1)
+      : createInitialBattle();
+    this.resetTransient();
+    pruneQueue(this.state);
+    refreshIntents(this.state);
+    this.autosave();
+    this.refresh();
+  }
+
+  /** 把当前战斗状态交出去（跑图结算血量与牌库）。 */
+  currentBattle(): BattleState {
+    return this.state;
   }
 
   destroy(): void {
@@ -449,9 +484,12 @@ export class Game {
     } else if (this.outcomeRevealed) {
       this.hud.setOutcome(current);
     } else if (!this.beats.some((beat) => beat.revealsOutcome)) {
+      // 胜负只回调一次：跑图据此结算血量/牌库并给奖励
+      const ended: 'victory' | 'defeat' = current === 'victory' ? 'victory' : 'defeat';
       this.pushBeat(OUTCOME_PAUSE_SECONDS, () => {
         this.outcomeRevealed = true;
         this.hud.setOutcome(current);
+        this.battleOptions.onBattleEnd?.(ended);
       }, true);
     }
 

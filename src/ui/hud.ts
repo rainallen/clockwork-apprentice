@@ -105,7 +105,12 @@ function formatTime(at: Date): string {
 }
 
 export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
-  root.innerHTML = TEMPLATE;
+  // 不直接写 root.innerHTML：M3 起地图与节点面板也挂在同一个 root 上，
+  // 清空会把它们一起抹掉。HUD 只占自己那层壳。
+  const shell = document.createElement('div');
+  shell.className = 'hud-shell';
+  shell.innerHTML = TEMPLATE;
+  root.appendChild(shell);
 
   const canvas = must<HTMLCanvasElement>(root, 'canvas.board');
   const turnLabel = must<HTMLElement>(root, '[data-turn]');

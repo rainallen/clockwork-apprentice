@@ -1,6 +1,7 @@
 import { createPiles, type CardInstance } from '../core/cards';
 import { vec, type Vec2 } from '../core/grid';
 import { STATE_VERSION, type BattleState, type SkillId, type Team, type UnitState } from '../core/types';
+import type { RunMember } from '../run/types';
 import { BLUEPRINTS, blueprintDeck } from './blueprints';
 import { refreshIntents } from './enemyAI';
 import { startRound } from './queue';
@@ -153,4 +154,83 @@ export function moveUnit(state: BattleState, id: string, to: Vec2): boolean {
 /** 我方的初始牌库（换蓝图/重开一局时用）。 */
 export function startingDeck(blueprintId: string): CardInstance[] {
   return blueprintDeck(blueprintId);
+}
+
+/** 跑图里三个成员进战斗时的站位（依然固定，布阵留到 M4）。 */
+const PARTY_POSITIONS: readonly Vec2[] = [vec(1, 2), vec(2, 3), vec(1, 4)];
+
+/**
+ * 用跑图队伍开一场战斗：牌库与血量从跑图状态带进来。
+ * 若成员不足 3 人（未来战损裁人），只上在场的那几个。
+ */
+export function createBattleFromParty(party: readonly RunMember[], seed: number): BattleState {
+  const units: UnitState[] = [];
+
+  party.slice(0, PARTY_POSITIONS.length).forEach((member, index) => {
+    const blueprint = BLUEPRINTS[member.blueprint];
+    const spot = PARTY_POSITIONS[index] ?? vec(0, 0);
+    if (!blueprint || member.hp <= 0) return;
+    units.push({
+      id: member.unitId,
+      name: blueprint.name,
+      team: 'player' satisfies Team,
+      blueprint: member.blueprint,
+      pos: vec(spot.x, spot.y),
+      hp: Math.min(member.hp, member.maxHp),
+      maxHp: member.maxHp,
+      speed: blueprint.speed,
+      moveRange: blueprint.moveRange,
+      // 跑图牌库带进战斗：deck 就是成员的牌库，弃牌堆清空
+      cards: { deck: member.deck.map((card) => ({ ...card })), discard: [], hand: [] },
+      moved: false,
+    });
+  });
+
+  for (const seedUnit of ENEMY_SEEDS) {
+    units.push({
+      id: seedUnit.id,
+      name: seedUnit.name,
+      team: 'enemy' satisfies Team,
+      blueprint: seedUnit.blueprint,
+      pos: vec(seedUnit.x, seedUnit.y),
+      hp: seedUnit.hp,
+      maxHp: seedUnit.hp,
+      speed: seedUnit.speed,
+      moveRange: seedUnit.moveRange,
+      skills: [...seedUnit.skills],
+      moved: false,
+    });
+  }
+
+  const state: BattleState = {
+    version: STATE_VERSION,
+    turn: 0,
+    queue: [],
+    shuffleTick: 0,
+    seed,
+    units,
+  };
+  startRound(state);
+  refreshIntents(state);
+  return state;
+}
+
+/**
+ * 战斗结束后把队伍状态收回跑图：
+ * 血量取战斗里的当前值，牌库取「牌库 + 弃牌堆 + 手牌」的并集（打出去的牌不会真的消失）。
+ */
+export function settleParty(state: BattleState): RunMember[] {
+  const members: RunMember[] = [];
+  for (const unit of state.units) {
+    if (unit.team !== 'player' || !unit.cards) continue;
+    const cards = unit.cards;
+    members.push({
+      unitId: unit.id,
+      blueprint: unit.blueprint,
+      deck: [...cards.deck, ...cards.discard, ...cards.hand].map((card) => ({ ...card })),
+      hp: Math.max(0, Math.min(unit.hp, unit.maxHp)),
+      maxHp: unit.maxHp,
+    });
+  }
+  return members;
 }

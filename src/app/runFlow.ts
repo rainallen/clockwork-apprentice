@@ -1,0 +1,346 @@
+import { CARDS } from '../battle/blueprints';
+import { settleParty } from '../battle/battleState';
+import { cardDesc, cardLabel } from '../core/cards';
+import { drawEvent } from '../run/events';
+import {
+  applyEffects,
+  availableNodes,
+  completeNode,
+  createRun,
+  enterNode,
+  isRunFinished,
+  memberOf,
+  rollRewardCards,
+} from '../run/runState';
+import { buyCardEffect, buyRepairEffects, createShopOffer, type ShopOffer } from '../run/shop';
+import type { RunMember, RunState } from '../run/types';
+import { createMapView, type MapView } from '../ui/mapView';
+import { createNodePanel, type NodePanel } from '../ui/nodePanel';
+import type { Game, GameOptions } from './game';
+import { clearRun, loadRun, saveRun } from './runStorage';
+
+/** 奖励牌默认加给主角（「加到哪个单位」留到 M4 做装配时再选）。 */
+const REWARD_UNIT = 'u-apprentice';
+
+/**
+ * 跑图与战斗之间的接线层：
+ * 地图选点 → 进节点 → 战斗 / 事件 / 商店 / 工匠 → 结算 → 回地图。
+ * 它持有 RunState 与两个覆盖层；Game 只负责战斗，靠 onBattleEnd 回传胜负。
+ */
+export interface RunFlow {
+  gameOptions(): GameOptions;
+  attach(game: Game): void;
+  start(): void;
+}
+
+export function createRunFlow(root: HTMLElement): RunFlow {
+  let run: RunState = loadRun() ?? createRun();
+  let game: Game | null = null;
+  let battleParty: RunMember[] = [];
+
+  /** 面板按钮的语义按当前流程切换；每次 show 前赋值。 */
+  let onValue: ((value: string) => void) | null = null;
+  let onContinue: (() => void) | null = null;
+
+  const panel: NodePanel = createNodePanel(root, {
+    onChoose: (value) => {
+      if (value === 'ok') {
+        const next = onContinue;
+        onContinue = null;
+        onValue = null;
+        next?.();
+        return;
+      }
+      onValue?.(value);
+    },
+    onClose: () => {
+      onValue = null;
+      onContinue = null;
+    },
+  });
+
+  const mapView: MapView = createMapView(root, {
+    onPick: (nodeId) => enterChosenNode(nodeId),
+    onClose: () => mapView.hide(),
+  });
+
+  function save(): void {
+    saveRun(run);
+  }
+
+  function showMap(): void {
+    panel.hide();
+    mapView.show({
+      map: run.map,
+      availableIds: availableNodes(run).map((node) => node.id),
+      clearedIds: run.clearedNodeIds,
+      currentId: run.currentNodeId,
+      status: `第 ${Math.min(run.layer + 1, run.map.layers.length)} / ${run.map.layers.length} 层 · 金币 ${run.gold} · 已过 ${run.clearedNodeIds.length} 个节点`,
+    });
+  }
+
+  /** 一条只读的结算提示，"继续" 后走下一步。 */
+  function showMessage(title: string, text: string, next: () => void): void {
+    mapView.hide();
+    onValue = null;
+    onContinue = next;
+    panel.show({ title, text, actions: [{ value: 'ok', label: '继续' }] });
+  }
+
+  function member(): RunMember {
+    return memberOf(run, REWARD_UNIT) ?? run.party[0] ?? { unitId: REWARD_UNIT, blueprint: 'apprentice', deck: [], hp: 1, maxHp: 1 };
+  }
+
+  function enterChosenNode(nodeId: string): void {
+    const node = run.map.layers.flat().find((candidate) => candidate.id === nodeId);
+    if (!node) return;
+    if (!enterNode(run, nodeId)) return;
+    save();
+    mapView.hide();
+
+    switch (node.kind) {
+      case 'battle':
+        startBattle();
+        return;
+      case 'event':
+        startEvent();
+        return;
+      case 'shop':
+        startShop();
+        return;
+      case 'craftsman':
+        startCraftsman();
+        return;
+      default:
+        finishNode();
+    }
+  }
+
+  // ---- 战斗 ----
+
+  function startBattle(): void {
+    battleParty = run.party.map((entry) => ({ ...entry, deck: entry.deck.map((card) => ({ ...card })) }));
+    game?.restartBattle(flow.gameOptions());
+  }
+
+  function onBattleEnd(result: 'victory' | 'defeat'): void {
+    if (!game) return;
+    const settled = settleParty(game.currentBattle());
+    run.party = run.party.map((entry) => {
+      const after = settled.find((candidate) => candidate.unitId === entry.unitId);
+      return after ? { ...entry, hp: after.hp, deck: after.deck } : entry;
+    });
+    save();
+
+    if (result === 'defeat') {
+      clearRun();
+      run = createRun();
+      showMessage('整局失败', '钟表学徒倒下了。这一局到此为止——局外解锁留到 M4。', () => showMap());
+      return;
+    }
+    offerReward();
+  }
+
+  function offerReward(): void {
+    const cards = rollRewardCards(run, 3);
+    if (cards.length === 0) {
+      finishNode();
+      return;
+    }
+
+    const actions = cards.map((card, index) => {
+      const def = CARDS[card.id];
+      return {
+        value: String(index),
+        label: def ? cardLabel(def, card.level) : card.id,
+        hint: def ? cardDesc(def, card.level) : '',
+      };
+    });
+    actions.push({ value: 'skip', label: '不要这张', hint: '空手继续' });
+
+    onValue = (value) => {
+      if (value === 'skip') {
+        finishNode();
+        return;
+      }
+      const card = cards[Number(value)];
+      if (!card) {
+        finishNode();
+        return;
+      }
+      const outcomes = applyEffects(run, [{ kind: 'addCard', unitId: REWARD_UNIT, card }]);
+      save();
+      const ok = outcomes.every((outcome) => outcome.ok);
+      showMessage(ok ? '收下了' : '没能收下', outcomes.map((outcome) => outcome.log).join('\n'), () => finishNode());
+    };
+
+    // 面板关闭时当作跳过奖励，避免卡在「已赢但没结算」
+    onContinue = null;
+    panel.show({ title: '战利品 · 选一张加进牌库', text: '这张牌加进钟表学徒的牌库，本局有效。', actions, closeLabel: '不要了' });
+  }
+
+  // ---- 事件 ----
+
+  function startEvent(): void {
+    run.rngTick += 1;
+    const event = drawEvent(run.seed, run.rngTick);
+    save();
+
+    onValue = (value) => {
+      const choice = event.choices[Number(value)];
+      if (!choice) {
+        finishNode();
+        return;
+      }
+      const outcomes = applyEffects(run, choice.effects);
+      save();
+      showMessage(event.title, outcomes.map((outcome) => outcome.log).join('\n') || '什么也没发生', () => finishNode());
+    };
+
+    panel.show({
+      title: event.title,
+      text: event.text,
+      actions: event.choices.map((choice, index) => ({ value: String(index), label: choice.label })),
+    });
+  }
+
+  // ---- 商店 ----
+
+  function startShop(): void {
+    run.rngTick += 1;
+    renderShop(createShopOffer(run.seed, run.rngTick));
+    save();
+  }
+
+  function renderShop(offer: ShopOffer): void {
+    const actions = offer.items.map((item, index) => {
+      const def = CARDS[item.card];
+      const affordable = run.gold >= item.price;
+      return {
+        value: `buy-${index}`,
+        label: `${def ? cardLabel(def, item.level) : item.card} · ${item.price} 金`,
+        hint: affordable ? (def ? cardDesc(def, item.level) : '') : `金币不足（现有 ${run.gold}）`,
+        disabled: !affordable,
+      };
+    });
+    actions.push({
+      value: 'repair',
+      label: `修补全队 · ${offer.repair.price} 金`,
+      hint: `每个成员回复 ${offer.repair.heal} 点生命`,
+      disabled: run.gold < offer.repair.price,
+    });
+
+    onValue = (value) => {
+      if (value === 'repair') {
+        applyEffects(run, [
+          { kind: 'gold', amount: -offer.repair.price },
+          ...buyRepairEffects(run.party.map((entry) => entry.unitId), offer.repair.heal),
+        ]);
+        save();
+        renderShop(offer);
+        return;
+      }
+      const item = offer.items[Number(value.replace('buy-', ''))];
+      if (!item) {
+        renderShop(offer);
+        return;
+      }
+      applyEffects(run, buyCardEffect(REWARD_UNIT, item));
+      save();
+      renderShop(offer);
+    };
+    onContinue = () => finishNode();
+
+    panel.show({
+      title: `商店 · 金币 ${run.gold}`,
+      text: '买牌或修整队伍；买完可以继续挑。',
+      actions,
+      closeLabel: '离开商店',
+    });
+  }
+
+  // ---- 工匠 ----
+
+  function startCraftsman(): void {
+    const owner = member();
+    const unique = new Map<string, number>();
+    for (const card of owner.deck) {
+      if (card.level !== 1) continue;
+      unique.set(card.id, (unique.get(card.id) ?? 0) + 1);
+    }
+
+    const actions = [...unique.entries()].slice(0, 6).map(([cardId, count]) => {
+      const def = CARDS[cardId];
+      return {
+        value: cardId,
+        label: `${def ? def.name : cardId} ×${count}`,
+        hint: def ? `升级后：${def.upgradedDesc ?? def.desc}` : '',
+      };
+    });
+    actions.push({ value: 'skip', label: '暂时不升级', hint: '免费升级，下次再来就没了' });
+
+    onValue = (value) => {
+      if (value === 'skip') {
+        finishNode();
+        return;
+      }
+      const card = owner.deck.find((candidate) => candidate.id === value && candidate.level === 1);
+      if (!card) {
+        finishNode();
+        return;
+      }
+      const outcomes = applyEffects(run, [{ kind: 'upgradeCard', unitId: owner.unitId, card }]);
+      save();
+      showMessage('工匠', outcomes.map((outcome) => outcome.log).join('\n'), () => finishNode());
+    };
+
+    panel.show({ title: '工匠 · 免费升级一张牌', text: '挑一张牌升到二级（伤害/治疗 +50%）。', actions });
+  }
+
+  // ---- 收尾 ----
+
+  function finishNode(): void {
+    completeNode(run);
+    save();
+    if (isRunFinished(run)) {
+      showMessage(
+        '这一局跑完了',
+        `你走完了整张地图（${run.clearedNodeIds.length} 个节点）。M4 会把终点换成 BOSS 与通关结算。`,
+        () => showMap(),
+      );
+      return;
+    }
+    showMap();
+  }
+
+  const flow: RunFlow = {
+    gameOptions() {
+      return {
+        party: battleParty.length > 0 ? battleParty : run.party,
+        seed: run.seed + run.rngTick,
+        onBattleEnd: (result) => onBattleEnd(result),
+      };
+    },
+    attach(instance) {
+      game = instance;
+    },
+    start() {
+      const node = run.currentNodeId
+        ? run.map.layers.flat().find((candidate) => candidate.id === run.currentNodeId)
+        : undefined;
+      if (node && node.kind === 'battle') {
+        // 刷新在战斗节点里：重开这一场（战斗内进度另有战斗存档兜底）
+        startBattle();
+        return;
+      }
+      if (node) {
+        // 事件/商店/工匠没做完就刷新：直接算完成，别把玩家卡在节点里
+        completeNode(run);
+        save();
+      }
+      showMap();
+    },
+  };
+
+  return flow;
+}

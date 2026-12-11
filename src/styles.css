@@ -32,6 +32,12 @@ body {
   flex-direction: column;
 }
 
+/* HUD 自己那层壳：用 display:contents 让 top/main/bottom 继续参与 #app 的纵向布局，
+   同时给地图、节点面板这些同级覆盖层留出位置（不再被 innerHTML 清掉）。 */
+.hud-shell {
+  display: contents;
+}
+
 /* 顶栏 */
 .hud-top {
   display: flex;
@@ -259,7 +265,248 @@ canvas.board {
   border-color: var(--line);
 }
 
-/* 抽三选一：面板本身吃点击，遮罩层放行——玩家要先能看到并点到棋盘（免费移动） */
+/* ===== M3 跑图：节点地图 ===== */
+.map-view {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(12, 10, 14, 0.72);
+  z-index: 11;
+}
+
+.map-view[hidden] {
+  display: none;
+}
+
+.map-panel {
+  width: 100%;
+  max-width: 560px;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--brass);
+  background: var(--panel-2);
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.65);
+}
+
+.map-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px dashed var(--line);
+}
+
+.map-title {
+  margin: 0;
+  font-size: 15px;
+  letter-spacing: 3px;
+  color: var(--brass-light);
+}
+
+.map-status {
+  flex: 1;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.map-close {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--brass-dark);
+  background: #17141c;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.map-close:hover {
+  border-color: var(--brass-light);
+  color: var(--brass-light);
+}
+
+.map-layers {
+  position: relative;
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.map-edges {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.map-edge {
+  stroke: var(--brass-dark);
+  stroke-width: 1;
+}
+
+.map-layer {
+  display: flex;
+  justify-content: space-around;
+  gap: 10px;
+}
+
+.map-node {
+  width: 74px;
+  padding: 7px 4px;
+  border: 1px solid var(--line);
+  background: #17141c;
+  color: var(--paper);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+
+.map-node[data-state='available'] {
+  border-color: var(--brass);
+  color: var(--brass-light);
+  box-shadow: 0 0 0 1px rgba(229, 185, 92, 0.25) inset;
+}
+
+.map-node[data-state='available']:hover {
+  background: #241c10;
+  border-color: var(--brass-light);
+}
+
+.map-node[data-state='cleared'] {
+  opacity: 0.55;
+  border-color: var(--brass-dark);
+}
+
+.map-node[data-state='current'] {
+  border-color: var(--glow);
+  color: var(--glow);
+}
+
+.map-node[data-state='locked'] {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.map-node-kind {
+  display: block;
+  letter-spacing: 1px;
+}
+
+.map-node[data-kind='battle'] .map-node-kind {
+  color: #e08a8a;
+}
+
+.map-node[data-kind='event'] .map-node-kind {
+  color: var(--steel-light, #8d99a4);
+}
+
+.map-node[data-kind='shop'] .map-node-kind {
+  color: var(--brass);
+}
+
+.map-node[data-kind='craftsman'] .map-node-kind {
+  color: var(--glow);
+}
+
+.map-hint {
+  margin: 0;
+  padding: 10px 16px;
+  border-top: 1px dashed var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ===== M3 节点面板（事件 / 商店 / 工匠 / 奖励共用） ===== */
+.node-panel {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(12, 10, 14, 0.78);
+  z-index: 12;
+}
+
+.node-panel[hidden] {
+  display: none;
+}
+
+.node-panel-card {
+  width: 100%;
+  max-width: 520px;
+  padding: 20px 22px 22px;
+  border: 1px solid var(--brass);
+  background: var(--panel-2);
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.65);
+}
+
+.node-panel-title {
+  margin: 0 0 10px;
+  font-size: 16px;
+  letter-spacing: 2px;
+  color: var(--brass-light);
+}
+
+.node-panel-text {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--paper);
+}
+
+.node-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.node-action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+}
+
+.node-action-label {
+  color: var(--brass-light);
+}
+
+.node-action-hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.node-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.node-panel-close {
+  margin-top: 12px;
+  width: 100%;
+}
+
+@media (max-width: 620px) {
+  .map-node {
+    width: 58px;
+    font-size: 11px;
+  }
+}
+
 .card-choice {
   position: fixed;
   inset: 0;
