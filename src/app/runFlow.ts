@@ -1,4 +1,4 @@
-import { CARDS } from '../battle/blueprints';
+﻿import { CARDS } from '../battle/blueprints';
 import { settleParty } from '../battle/battleState';
 import { cardDesc, cardLabel } from '../core/cards';
 import { pickTerrainFor } from '../battle/terrain';
@@ -22,6 +22,10 @@ import { createMapView, type MapView } from '../ui/mapView';
 import { createNodePanel, type NodePanel } from '../ui/nodePanel';
 import type { Game, GameOptions } from './game';
 import { clearRun, loadRun, saveRun } from './runStorage';
+import { loadMeta, saveMeta } from '../meta/metaStorage';
+import { filterPartyByUnlocks, settleRun } from '../meta/progression';
+import { createMetaView } from '../ui/metaView';
+import { tryUnlock } from '../meta/unlocks';
 
 /** 奖励牌默认加给主角（「加到哪个单位」留到 M4 做装配时再选）。 */
 const REWARD_UNIT = 'u-apprentice';
@@ -41,6 +45,10 @@ export function createRunFlow(root: HTMLElement): RunFlow {
   let run: RunState = loadRun() ?? createRun();
   let game: Game | null = null;
   let battleParty: RunMember[] = [];
+  /** 局外进度：解锁点数与已解锁内容（跨局保留）。 */
+  let meta = loadMeta();
+  /** 这一局是否已经结算过点数（避免同一局重复给）。 */
+  let runSettled = false;
   /** 一条要带到下一个面板上的提示（战损、修补等），显示一次就清空。 */
   let pendingNote: string | null = null;
 
@@ -69,6 +77,28 @@ export function createRunFlow(root: HTMLElement): RunFlow {
     onPick: (nodeId) => enterChosenNode(nodeId),
     onClose: () => mapView.hide(),
   });
+
+  const metaView = createMetaView(root, {
+    onUnlock: (kind, id) => {
+      const result = tryUnlock(meta, kind, id);
+      if (!result.ok) return;
+      meta = result.meta;
+      saveMeta(meta);
+      metaView.show(meta);
+      // 解锁了蓝图也不必立刻改当前队伍：下一局开新局时按解锁过滤
+    },
+    onClose: () => metaView.hide(),
+  });
+
+  // 局外解锁的入口：固定左下角的小按钮（不占战斗界面）
+  const metaButton = document.createElement('button');
+  metaButton.type = 'button';
+  metaButton.className = 'btn meta-entry';
+  metaButton.textContent = '解锁';
+  metaButton.addEventListener('click', () => {
+    metaView.show(meta);
+  });
+  root.appendChild(metaButton);
 
   function save(): void {
     saveRun(run);
@@ -176,6 +206,24 @@ export function createRunFlow(root: HTMLElement): RunFlow {
     return node.layer === run.map.layers.length - 1;
   }
 
+  /** 结算当前这一局的局外点数（同一局只给一次）。 */
+  function settleCurrentRun(victory: boolean): number {
+    if (runSettled) return 0;
+    runSettled = true;
+    const outcome = settleRun(meta, run, victory);
+    meta = outcome.meta;
+    saveMeta(meta);
+    return outcome.pointsGained;
+  }
+
+  /** 新开一局：按已解锁蓝图过滤队伍，并重置“已结算”标记。 */
+  function newRun(): RunState {
+    const fresh = createRun();
+    filterPartyByUnlocks(fresh, meta);
+    runSettled = false;
+    return fresh;
+  }
+
   function onBattleEnd(result: 'victory' | 'defeat'): void {
     if (!game) return;
     const settled = settleParty(game.currentBattle());
@@ -185,8 +233,10 @@ export function createRunFlow(root: HTMLElement): RunFlow {
     });
 
     if (result === 'defeat') {
+      // 整局失败也要结算局外点数（连败也得有进展）
+      settleCurrentRun(false);
       clearRun();
-      run = createRun();
+      run = newRun();
       showMessage('整局失败', '钟表学徒倒下了。这一局到此为止——局外解锁留到 M4。', () => showMap());
       return;
     }
@@ -399,10 +449,16 @@ export function createRunFlow(root: HTMLElement): RunFlow {
     completeNode(run);
     save();
     if (isRunFinished(run)) {
+      const gained = settleCurrentRun(true);
       showMessage(
         '这一局跑完了',
-        `你走完了整张地图（${run.clearedNodeIds.length} 个节点）。M4 会把终点换成 BOSS 与通关结算。`,
-        () => showMap(),
+        `你走完了整张地图（${run.clearedNodeIds.length} 个节点），拿到 ${gained} 点解锁点数。M5 会把终点换成正式通关结算。`,
+        () => {
+          clearRun();
+          run = newRun();
+          save();
+          showMap();
+        },
       );
       return;
     }
@@ -422,6 +478,8 @@ export function createRunFlow(root: HTMLElement): RunFlow {
       game = instance;
     },
     start() {
+      // 读进来的旧跑图存档也要按当前解锁过滤（蓝图被锁时不该出现在队伍里）
+      filterPartyByUnlocks(run, meta);
       const node = run.currentNodeId
         ? run.map.layers.flat().find((candidate) => candidate.id === run.currentNodeId)
         : undefined;

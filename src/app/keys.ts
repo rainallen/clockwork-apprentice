@@ -6,5 +6,8 @@ export const SAVE_STORAGE_KEY = 'clockwork-apprentice:save:v3';
 /** 跑图存档（M3 起：地图、队伍、金币、已走节点）。 */
 export const RUN_STORAGE_KEY = 'clockwork-apprentice:run:v1';
 
+/** 局外进度（M4：解锁点数、已解锁蓝图与卡牌）。 */
+export const META_STORAGE_KEY = 'clockwork-apprentice:meta:v1';
+
 /** 反馈开关（音效/屏震/飘字/音乐）。 */
 export const FEEDBACK_STORAGE_KEY = 'clockwork-apprentice:prefs:v1';
