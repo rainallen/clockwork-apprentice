@@ -1,4 +1,4 @@
-﻿import { createBattleFromParty, createInitialBattle, findUnit, moveUnit } from '../battle/battleState';
+import { createBattleFromParty, createInitialBattle, findUnit, moveUnit } from '../battle/battleState';
 import { buildTerrain } from '../battle/terrainState';
 import { pickTerrainFor, TERRAINS } from '../battle/terrain';
 import { applyCard, cardDef, cardTiles, needsTile } from '../battle/cards';
@@ -35,6 +35,8 @@ export interface GameOptions {
   boss?: boolean;
   /** 这张战斗用哪张地形模板；缺省按节点信息挑一张。 */
   terrainId?: string;
+  /** 敌方档位：普通 / 精英 / BOSS（缺省按 boss 标志推断）。 */
+  tier?: 'normal' | 'elite' | 'boss';
   /** 胜负已定、横幅亮出后回调一次（跑图据此结算并给奖励）。 */
   onBattleEnd?: (result: 'victory' | 'defeat') => void;
 }
@@ -198,9 +200,10 @@ export class Game {
       TERRAINS[pickTerrainFor({ nodeKind: 'battle', layer: 0, layerCount: 8, nodeId: `s${seed}`, seed }).id] ??
       TERRAINS['yard'];
     const terrain = template ? buildTerrain(template) : undefined;
+    const tier = options.tier ?? (options.boss ? 'boss' : 'normal');
 
     return createBattleFromParty(party, seed, {
-      tier: options.boss ? 'boss' : 'normal',
+      tier,
       ...(terrain ? { terrain } : {}),
     });
   }

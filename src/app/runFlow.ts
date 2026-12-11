@@ -1,4 +1,4 @@
-﻿import { CARDS } from '../battle/blueprints';
+import { CARDS } from '../battle/blueprints';
 import { settleParty } from '../battle/battleState';
 import { cardDesc, cardLabel } from '../core/cards';
 import { pickTerrainFor } from '../battle/terrain';
@@ -114,6 +114,9 @@ export function createRunFlow(root: HTMLElement): RunFlow {
       case 'battle':
         startBattle();
         return;
+      case 'elite':
+        startBattle();
+        return;
       case 'event':
         startEvent();
         return;
@@ -143,16 +146,24 @@ export function createRunFlow(root: HTMLElement): RunFlow {
     const node = run.currentNodeId
       ? run.map.layers.flat().find((candidate) => candidate.id === run.currentNodeId)
       : undefined;
-    const template = pickTerrainFor({
-      nodeKind: node?.kind ?? 'battle',
-      layer: node?.layer ?? 0,
-      layerCount: run.map.layers.length,
-      nodeId: node?.id ?? `n-${run.rngTick}`,
-      seed: run.seed,
-    });
-
     const boss = isBossNode();
-    game?.restartBattle({ ...flow.gameOptions(), terrainId: template.id });
+    const elite = node?.kind === 'elite';
+    // 精英固定堆料场（推撞拆箱的主场），其余按节点与种子挑；终点恒竞技场
+    const templateId = elite
+      ? 'scrap-yard'
+      : pickTerrainFor({
+          nodeKind: node?.kind ?? 'battle',
+          layer: node?.layer ?? 0,
+          layerCount: run.map.layers.length,
+          nodeId: node?.id ?? `n-${run.rngTick}`,
+          seed: run.seed,
+        }).id;
+
+    game?.restartBattle({
+      ...flow.gameOptions(),
+      terrainId: templateId,
+      tier: boss ? 'boss' : elite ? 'elite' : 'normal',
+    });
     game?.playMusic(boss ? 'boss' : 'battle');
   }
 

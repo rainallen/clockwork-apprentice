@@ -1,4 +1,4 @@
-/**
+﻿/**
  * M3 跑图：**局内状态与奖励结算**。
  *
  * 分工：地图生成在 run/mapGen.ts，事件内容在 run/events.ts，商店在 run/shop.ts，
@@ -48,7 +48,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isNodeKind(value: unknown): value is NodeKind {
-  return value === 'battle' || value === 'event' || value === 'shop' || value === 'craftsman';
+  return value === 'battle' || value === 'event' || value === 'shop' || value === 'craftsman' || value === 'elite';
 }
 
 /** 卡牌 id 是否在静态卡表里（内容表是唯一真相）。 */

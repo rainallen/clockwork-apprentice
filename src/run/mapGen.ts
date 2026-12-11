@@ -145,6 +145,7 @@ function promoteToCraftsman(row: NodeKind[] | undefined, rng: Rng): void {
  * 规划每层每个节点的类型。
  * 先按权重随机，再修「连续 5 层无工匠」的窗口：补在该窗口的中间层，
  * 这样一次修补能覆盖多个相邻窗口，也不会动起点/终点层。
+ * 最后在中后段挑一个普通战斗升成**精英**（M4）：一局一个，位置固定在 55%~85% 深度。
  */
 function planLayerKinds(rng: Rng, sizes: readonly number[], total: number): NodeKind[][] {
   const kinds: NodeKind[][] = [];
@@ -173,7 +174,25 @@ function planLayerKinds(rng: Rng, sizes: readonly number[], total: number): Node
     promoteToCraftsman(kinds[fallback], rng);
   }
 
+  // 精英：一局一个，落在 55%~85% 深度那一层的某个普通战斗节点上（M4）
+  if (total >= 6) {
+    const from = Math.max(1, Math.floor(total * 0.55));
+    const to = Math.max(from, Math.floor(total * 0.85));
+    const layer = clampInt(from + Math.floor(rng() * (to - from + 1)), 1, total - 2);
+    promoteToElite(kinds[layer], rng);
+  }
+
   return kinds;
+}
+
+/** 把某层的一个普通战斗升成精英（不改层宽；没有战斗节点就放弃）。 */
+function promoteToElite(row: NodeKind[] | undefined, rng: Rng): void {
+  if (row === undefined) return;
+  const battles = row.map((kind, index) => (kind === BATTLE ? index : -1)).filter((index) => index >= 0);
+  if (battles.length === 0) return;
+  const pick = battles[Math.floor(rng() * battles.length) % battles.length];
+  if (pick === undefined) return;
+  row[pick] = 'elite';
 }
 
 /**

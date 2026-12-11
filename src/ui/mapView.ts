@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 跑图地图界面（M3）。
  *
  * 只负责 DOM 结构与类名；样式由 styles.css 统一提供（组件不注入 <style>）。
@@ -38,6 +38,7 @@ const KIND_LABELS: Record<NodeKind, string> = {
   event: '事件',
   shop: '商店',
   craftsman: '工匠',
+  elite: '精英',
 };
 
 /** 不用 emoji（像素风里会跳出风格），用单字符符号 + 颜色区分。 */
@@ -46,6 +47,7 @@ const KIND_ICONS: Record<NodeKind, string> = {
   event: '?',
   shop: '¤',
   craftsman: '⚙',
+  elite: '★',
 };
 
 /** 外层结构与固定文案；可变内容（节点/连线/状态）全部用 DOM API 写入。 */
