@@ -138,6 +138,22 @@ describe('Game 冒烟', () => {
     expect(cograt?.pos.x).toBeLessThan(7); // 从 (7,2) 朝我方走过来了
   });
 
+  it('开局会放一次回合帘幕，随后自动收起', async () => {
+    const { root, game } = mount();
+    game.start();
+
+    const curtain = root.querySelector<HTMLElement>('[data-curtain]');
+    expect(curtain).not.toBeNull();
+    if (!curtain) return;
+
+    expect(curtain.hidden).toBe(false);
+    expect(curtain.textContent ?? '').toContain('第 1 轮');
+
+    // 收起靠真实定时器（700ms），这里不用假时钟，直接等
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(curtain.hidden).toBe(true);
+  });
+
   it('轮到我方时可以点高亮格移动，移动后再点「待机」换人', () => {
     const { root, game } = mount();
     game.start();

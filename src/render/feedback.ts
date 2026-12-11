@@ -48,9 +48,9 @@ export interface FeedbackLayer {
   flashOf(unitId: string): number;
 }
 
-/** 顿帧基准 60ms，重击加到 100ms；击杀再补 40ms。 */
-const HITSTOP_BASE = 0.06;
-const HITSTOP_STRENGTH = 0.04;
+/** 顿帧基准 80ms（用户实测 60ms 偏轻），重击加到 100ms；击杀再补 40ms。 */
+const HITSTOP_BASE = 0.08;
+const HITSTOP_STRENGTH = 0.03;
 const HITSTOP_KILL = 0.04;
 
 /** 震动 120ms 起、满强度 180ms。 */

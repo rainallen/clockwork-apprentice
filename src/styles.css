@@ -411,7 +411,7 @@ canvas.board {
   color: var(--paper);
 }
 
-/* 回合帘幕：上下两条铁片扫过，不做全屏遮罩，不挡操作 */
+/* 回合帘幕：压暗一层 + 上下铁片，不做全屏遮罩，不挡操作 */
 .curtain {
   position: fixed;
   inset: 0;
@@ -432,9 +432,9 @@ canvas.board {
   position: absolute;
   left: 0;
   right: 0;
-  height: 3px;
+  height: 6px;
   background: var(--brass);
-  opacity: 0.75;
+  opacity: 0.9;
 }
 
 .curtain::before {
@@ -446,45 +446,70 @@ canvas.board {
 }
 
 .curtain span {
-  padding: 4px 14px;
-  border: 1px solid var(--brass-dark);
-  background: rgba(20, 17, 26, 0.9);
+  padding: 6px 18px;
+  border: 1px solid var(--brass);
+  background: rgba(20, 17, 26, 0.94);
   color: var(--brass-light);
-  font-size: 13px;
-  letter-spacing: 3px;
+  font-size: 15px;
+  letter-spacing: 4px;
+}
+
+.curtain-play {
+  animation: curtain-veil 700ms ease-out;
 }
 
 .curtain-play::before,
 .curtain-play::after {
-  animation: curtain-sweep 560ms ease-out;
+  animation: curtain-bar 700ms ease-out;
 }
 
 .curtain-play span {
-  animation: curtain-label 560ms ease-out;
+  animation: curtain-label 700ms ease-out;
 }
 
-@keyframes curtain-sweep {
-  from {
-    transform: scaleY(6);
-    opacity: 0;
+@keyframes curtain-veil {
+  0% {
+    background: rgba(12, 10, 14, 0.5);
   }
-  to {
-    transform: scaleY(1);
-    opacity: 0.75;
+  55% {
+    background: rgba(12, 10, 14, 0.2);
+  }
+  100% {
+    background: rgba(12, 10, 14, 0);
+  }
+}
+
+@keyframes curtain-bar {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.2;
+  }
+  25% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0.3;
   }
 }
 
 @keyframes curtain-label {
-  from {
+  0% {
     opacity: 0;
     transform: translateY(6px);
   }
-  30% {
+  18% {
     opacity: 1;
     transform: translateY(0);
   }
-  to {
+  70% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
     opacity: 0;
+    transform: translateY(-4px);
   }
 }
 

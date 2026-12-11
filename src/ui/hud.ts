@@ -242,7 +242,7 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
       curtainTimer = window.setTimeout(() => {
         curtain.hidden = true;
         curtain.classList.remove('curtain-play');
-      }, 620);
+      }, 700);
     },
   };
 }
