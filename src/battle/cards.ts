@@ -34,6 +34,16 @@ export function cardDef(id: string): CardDef | undefined {
   return CARDS[id];
 }
 
+/**
+ * 这张牌是否需要玩家先点棋盘选格。
+ * 注意：`target: 'none'` 不等于「直接打出」——纯机动牌（齿轮疾行）也是 none，
+ * 但它必须选一个落点。漏掉这一条会让「齿轮疾行」永远打不出来。
+ */
+export function needsTile(def: CardDef): boolean {
+  if (def.effect.kind === 'selfmove') return true;
+  return def.target === 'enemy' || def.target === 'ally' || def.target === 'self';
+}
+
 /** 一张牌此刻所有合法的落点（棋盘高亮用）。none 类牌返回空集合，直接打出。 */
 export function cardTiles(state: BattleState, unitId: string, def: CardDef): Set<string> {
   const tiles = new Set<string>();

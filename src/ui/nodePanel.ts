@@ -18,6 +18,11 @@ export interface NodePanelInput {
   actions: readonly NodeAction[];
   /** 关闭按钮的文案；不传则不显示关闭按钮。 */
   closeLabel?: string;
+  /**
+   * 视觉变体：奖励面板要和「手牌三选一」明显区分开，
+   * 否则玩家以为是又一次出牌。默认 default。
+   */
+  variant?: 'default' | 'reward' | 'shop' | 'craftsman';
 }
 
 export interface NodePanel {
@@ -79,6 +84,8 @@ export function createNodePanel(root: HTMLElement, handlers: NodePanelHandlers):
       titleEl.textContent = input.title;
       textEl.textContent = input.text ?? '';
       textEl.hidden = !input.text;
+
+      overlay.dataset.variant = input.variant ?? 'default';
 
       actionsEl.replaceChildren();
       for (const action of input.actions) {

@@ -75,7 +75,9 @@ export function createRunFlow(root: HTMLElement): RunFlow {
       availableIds: availableNodes(run).map((node) => node.id),
       clearedIds: run.clearedNodeIds,
       currentId: run.currentNodeId,
-      status: `第 ${Math.min(run.layer + 1, run.map.layers.length)} / ${run.map.layers.length} 层 · 金币 ${run.gold} · 已过 ${run.clearedNodeIds.length} 个节点`,
+      status: `第 ${Math.min(run.layer + 1, run.map.layers.length)} / ${run.map.layers.length} 层 · 金币 ${run.gold} · 队伍 HP ${run.party
+        .map((member) => `${member.hp}/${member.maxHp}`)
+        .join(' ')} · 已过 ${run.clearedNodeIds.length} 个节点`,
     });
   }
 
@@ -119,7 +121,12 @@ export function createRunFlow(root: HTMLElement): RunFlow {
   // ---- 战斗 ----
 
   function startBattle(): void {
-    battleParty = run.party.map((entry) => ({ ...entry, deck: entry.deck.map((card) => ({ ...card })) }));
+    // 按试玩反馈：每场战斗开打前队伍回满血（战损规则留到 M4 再做）
+    battleParty = run.party.map((entry) => ({
+      ...entry,
+      hp: entry.maxHp,
+      deck: entry.deck.map((card) => ({ ...card })),
+    }));
     game?.restartBattle(flow.gameOptions());
   }
 
@@ -138,10 +145,16 @@ export function createRunFlow(root: HTMLElement): RunFlow {
       showMessage('整局失败', '钟表学徒倒下了。这一局到此为止——局外解锁留到 M4。', () => showMap());
       return;
     }
-    offerReward();
+
+    // 战斗给金币：不然商店与修补永远买不起（试玩反馈里的第一条）
+    run.rngTick += 1;
+    const goldReward = 18 + ((run.seed + run.rngTick * 13) % 13);
+    applyEffects(run, [{ kind: 'gold', amount: goldReward }]);
+    save();
+    offerReward(goldReward);
   }
 
-  function offerReward(): void {
+  function offerReward(goldReward: number): void {
     const cards = rollRewardCards(run, 3);
     if (cards.length === 0) {
       finishNode();
@@ -176,7 +189,13 @@ export function createRunFlow(root: HTMLElement): RunFlow {
 
     // 面板关闭时当作跳过奖励，避免卡在「已赢但没结算」
     onContinue = null;
-    panel.show({ title: '战利品 · 选一张加进牌库', text: '这张牌加进钟表学徒的牌库，本局有效。', actions, closeLabel: '不要了' });
+    panel.show({
+      title: `选一张战利品 · 金币 +${goldReward}`,
+      text: '这张牌加进钟表学徒的牌库，本局有效。金币可以拿去商店买牌或修补。',
+      actions,
+      closeLabel: '不要了',
+      variant: 'reward',
+    });
   }
 
   // ---- 事件 ----
@@ -256,6 +275,7 @@ export function createRunFlow(root: HTMLElement): RunFlow {
       text: '买牌或修整队伍；买完可以继续挑。',
       actions,
       closeLabel: '离开商店',
+      variant: 'shop',
     });
   }
 
@@ -294,7 +314,12 @@ export function createRunFlow(root: HTMLElement): RunFlow {
       showMessage('工匠', outcomes.map((outcome) => outcome.log).join('\n'), () => finishNode());
     };
 
-    panel.show({ title: '工匠 · 免费升级一张牌', text: '挑一张牌升到二级（伤害/治疗 +50%）。', actions });
+    panel.show({
+      title: '工匠 · 免费升级一张牌',
+      text: '挑一张牌升到二级（伤害/治疗 +50%）。',
+      actions,
+      variant: 'craftsman',
+    });
   }
 
   // ---- 收尾 ----

@@ -351,7 +351,14 @@ canvas.board {
 
 .map-edge {
   stroke: var(--brass-dark);
-  stroke-width: 1;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+/* 从「可去节点」出发的连线：亮一截，指引下一步 */
+.map-edge-open {
+  stroke: var(--brass-light);
+  stroke-width: 2;
 }
 
 .map-layer {
@@ -361,8 +368,13 @@ canvas.board {
 }
 
 .map-node {
-  width: 74px;
-  padding: 7px 4px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 84px;
+  padding: 8px 4px 9px;
   border: 1px solid var(--line);
   background: #17141c;
   color: var(--paper);
@@ -370,33 +382,68 @@ canvas.board {
   font-size: 12px;
   line-height: 1.3;
   cursor: pointer;
-  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease, transform 120ms ease;
+}
+
+.map-node-icon {
+  font-size: 15px;
+  line-height: 1;
 }
 
 .map-node[data-state='available'] {
   border-color: var(--brass);
+  border-width: 2px;
   color: var(--brass-light);
-  box-shadow: 0 0 0 1px rgba(229, 185, 92, 0.25) inset;
+  background: #241c10;
+  box-shadow: 0 0 0 2px rgba(229, 185, 92, 0.18);
+  animation: map-node-breathe 1.8s ease-in-out infinite;
 }
 
 .map-node[data-state='available']:hover {
-  background: #241c10;
+  transform: translateY(-2px);
   border-color: var(--brass-light);
 }
 
+@keyframes map-node-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px rgba(229, 185, 92, 0.15);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(229, 185, 92, 0.35);
+  }
+}
+
 .map-node[data-state='cleared'] {
-  opacity: 0.55;
+  opacity: 0.5;
   border-color: var(--brass-dark);
+}
+
+.map-node[data-state='cleared'] .map-node-kind {
+  text-decoration: line-through;
 }
 
 .map-node[data-state='current'] {
   border-color: var(--glow);
+  border-width: 2px;
   color: var(--glow);
 }
 
 .map-node[data-state='locked'] {
-  opacity: 0.35;
+  opacity: 0.32;
   cursor: not-allowed;
+}
+
+.map-node-badge {
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: var(--ink);
+  background: var(--brass-light);
+  padding: 0 4px;
+}
+
+.map-node[data-state='current'] .map-node-badge {
+  background: var(--glow);
 }
 
 .map-node-kind {
@@ -465,6 +512,35 @@ canvas.board {
   font-size: 13px;
   line-height: 1.75;
   color: var(--paper);
+}
+
+/* 奖励面板：和战斗中的「手牌三选一」刻意做出区别（不同色系 + 顶部缎带） */
+.node-panel[data-variant='reward'] .node-panel-card {
+  border-color: var(--glow);
+  box-shadow: 0 0 0 1px rgba(255, 212, 121, 0.35), 0 16px 44px rgba(0, 0, 0, 0.65);
+}
+
+.node-panel[data-variant='reward'] .node-panel-title {
+  color: var(--glow);
+}
+
+.node-panel[data-variant='reward'] .node-panel-title::before {
+  content: '战利品';
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 6px;
+  background: var(--glow);
+  color: var(--ink);
+  font-size: 11px;
+  letter-spacing: 1px;
+}
+
+.node-panel[data-variant='shop'] .node-panel-title {
+  color: var(--brass);
+}
+
+.node-panel[data-variant='craftsman'] .node-panel-title {
+  color: var(--steel-light, #8d99a4);
 }
 
 .node-actions {

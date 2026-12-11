@@ -1,5 +1,5 @@
 import { createBattleFromParty, createInitialBattle, findUnit, moveUnit } from '../battle/battleState';
-import { applyCard, cardDef, cardTiles } from '../battle/cards';
+import { applyCard, cardDef, cardTiles, needsTile } from '../battle/cards';
 import { createRng, discardHand, drawHand, pileCounts, playCard } from '../battle/deck';
 import { executeIntent, moveAlongPath, planEnemyAction, refreshIntents, warningTiles } from '../battle/enemyAI';
 import { reachableTiles } from '../battle/movement';
@@ -276,7 +276,7 @@ export class Game {
 
     this.sfx.play('ui');
 
-    if (def.target === 'none') {
+    if (!needsTile(def)) {
       this.playCardAt({ def, instance }, null);
       return;
     }
@@ -537,7 +537,7 @@ export class Game {
       if (!def) {
         return { id: instance.id, label: instance.id, desc: '（未知卡牌）', hint: '', usable: false };
       }
-      const usable = def.target === 'none' || cardTiles(this.state, unit.id, def).size > 0;
+      const usable = !needsTile(def) || cardTiles(this.state, unit.id, def).size > 0;
       return {
         id: def.id,
         label: cardLabel(def, instance.level),
