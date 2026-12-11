@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+﻿// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Game } from '../src/app/game';
 import { SAVE_STORAGE_KEY } from '../src/app/keys';
@@ -161,5 +161,21 @@ describe('Game 冒烟', () => {
     const remount = mount();
     const shake2 = remount.root.querySelector<HTMLInputElement>('[data-toggle="shake"]');
     expect(shake2?.checked).toBe(false);
+  });
+
+  it('开局会放一次回合帘幕，随后自动收起', async () => {
+    const { root, game } = mount();
+    game.start();
+
+    const curtain = root.querySelector<HTMLElement>('[data-curtain]');
+    expect(curtain).not.toBeNull();
+    if (!curtain) return;
+
+    expect(curtain.hidden).toBe(false);
+    expect(curtain.textContent ?? '').toContain('第 1 轮');
+
+    // 收起靠真实定时器（700ms），这里不用假时钟，直接等
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(curtain.hidden).toBe(true);
   });
 });

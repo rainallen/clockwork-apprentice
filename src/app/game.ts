@@ -337,7 +337,8 @@ export class Game {
     if (miss) return;
     if (killed) this.sfx.play('kill');
     else if (heal > 0) this.sfx.play('heal');
-    else if (skillDamage >= 10) this.sfx.play('heavy');
+    // 技能表最高伤害是 9（齿轮利爪），阈值跟着定在 9，否则重击永远不响
+    else if (skillDamage >= 9) this.sfx.play('heavy');
     else this.sfx.play('hit');
   }
 

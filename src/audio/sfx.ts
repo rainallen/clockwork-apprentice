@@ -76,6 +76,8 @@ interface ToneOptions {
   q?: number;
   /** 相对本次播放起点的延迟（秒）。 */
   delay?: number;
+  /** >1 时串一级 tanh 过载，去掉纯净合成器味。 */
+  drive?: number;
 }
 
 interface HissOptions {
@@ -89,6 +91,8 @@ interface HissOptions {
   delay?: number;
   type?: BiquadFilterType;
   curve?: Curve;
+  /** >1 时串一级 tanh 过载。 */
+  drive?: number;
 }
 
 /** ±3% 抖动：音高与时长共用，避免机械重复。 */
@@ -165,7 +169,7 @@ function tone(voice: Voice, o: ToneOptions): void {
     last = filter;
   }
   last.connect(env);
-  env.connect(out);
+  insertDrive(ctx, env, o.drive ?? 0).connect(out);
   osc.start(at);
   osc.stop(at + o.dur + 0.05);
 }
@@ -192,7 +196,7 @@ function hiss(voice: Voice, o: HissOptions): void {
 
   src.connect(filter);
   filter.connect(env);
-  env.connect(out);
+  insertDrive(ctx, env, o.drive ?? 0).connect(out);
   src.start(at);
   src.stop(at + o.dur + 0.05);
 }
@@ -200,64 +204,124 @@ function hiss(voice: Voice, o: HissOptions): void {
 /** 单个音效配方：只负责往 voice 上挂节点，返回总时长（秒）给释放定时器。 */
 type Recipe = (voice: Voice) => number;
 
-const RECIPES: Record<SfxKind, Recipe> = {
-  /** 金属短击：高频锉屑 + 方波下滑的敲击本体 + 一点金属泛音。 */
-  hit: (voice) => {
-    const dur = wobble(0.1);
-    hiss(voice, { freq: 2600, q: 6, dur: dur * 0.6, gain: 0.26 });
-    tone(voice, { wave: 'square', from: 420, to: 180, dur, gain: 0.16, lp: 1400 });
-    tone(voice, { wave: 'triangle', from: 1250, to: 900, dur: dur * 0.5, gain: 0.1, bp: 1800, q: 3 });
-    return dur;
-  },
+/**
+ * 圆板 / 钟体的模态频率比。**必须是非整数倍**：
+ * 整数倍（1:2:3）听上去是乐音，也就是玩家说的「电子嘀嘀」；
+ * 2.76 / 5.40 / 8.93 这种不和谐比才是金属被敲响的样子。
+ */
+const PLATE_RATIOS = [1, 2.76, 5.4, 8.93] as const;
 
-  /** 重击：更低更闷，低频下滑 + 低通噪声撞击。 */
-  heavy: (voice) => {
-    const dur = wobble(0.34);
-    tone(voice, { wave: 'sine', from: 150, to: 58, dur, gain: 0.5, lp: 480, attack: 0.006 });
-    tone(voice, { wave: 'triangle', from: 92, to: 46, dur: dur * 0.8, gain: 0.22, lp: 300 });
-    hiss(voice, { freq: 700, to: 260, q: 1.2, dur: dur * 0.6, gain: 0.2 });
-    return dur;
-  },
-
-  /** 击杀：碎响（几片错落的高频金属）拖一条低频闷响尾巴。 */
-  kill: (voice) => {
-    const dur = wobble(0.5);
-    hiss(voice, { freq: 4200, q: 1.5, dur: 0.14, gain: 0.3 });
-    for (let i = 0; i < 4; i += 1) {
-      tone(voice, {
-        wave: 'triangle',
-        from: 1600 + i * 420,
-        to: 900 + i * 200,
-        dur: 0.09,
-        gain: 0.12,
-        bp: 2600,
-        q: 4,
-        delay: 0.02 + i * 0.035,
-      });
+/** 过载：tanh 曲线让噪声和低频长毛，去掉纯净的合成器味。 */
+function insertDrive(ctx: AudioContext, node: AudioNode, amount: number): AudioNode {
+  if (amount <= 1) return node;
+  if (typeof ctx.createWaveShaper !== 'function') return node;
+  try {
+    const shaper = ctx.createWaveShaper();
+    const size = 1024;
+    const curve = new Float32Array(size);
+    for (let i = 0; i < size; i += 1) {
+      const x = (i / (size - 1)) * 2 - 1;
+      curve[i] = Math.tanh(x * amount);
     }
-    tone(voice, { wave: 'sine', from: 110, to: 42, dur, gain: 0.45, lp: 260, delay: 0.02 });
+    shaper.curve = curve;
+    node.connect(shaper);
+    return shaper;
+  } catch {
+    return node;
+  }
+}
+
+/** 起音瞬态：极短的高通噪声「咔」，一击是否「打实」几乎全靠它。 */
+function click(voice: Voice, delay: number, gain: number): void {
+  hiss(voice, {
+    freq: 4200,
+    to: 2400,
+    q: 1.1,
+    dur: 0.014,
+    gain,
+    attack: 0.0005,
+    delay,
+    type: 'highpass',
+  });
+}
+
+/** 金属击打：按模态比叠几个带通分量，高频分量的衰减更快（真实金属就是这样）。 */
+function clang(
+  voice: Voice,
+  opts: { base: number; dur: number; gain: number; delay?: number; drop?: boolean },
+): void {
+  for (let i = 0; i < PLATE_RATIOS.length; i += 1) {
+    const ratio = PLATE_RATIOS[i];
+    if (ratio === undefined) continue;
+    const f = opts.base * ratio;
+    if (f > 11000) continue;
+    tone(voice, {
+      wave: 'triangle',
+      from: f,
+      to: opts.drop ? f * 0.93 : f,
+      dur: opts.dur * (1 - i * 0.15),
+      gain: opts.gain * (1 - i * 0.19),
+      bp: f * 1.04,
+      q: 6,
+      delay: opts.delay,
+      attack: 0.0012,
+      drive: i === 0 ? 2.4 : 0,
+    });
+  }
+}
+
+const RECIPES: Record<SfxKind, Recipe> = {
+  /** 金属短击：瞬态咔 + 非谐金属分量 + 锉屑气流 + 一点低频实体感。 */
+  hit: (voice) => {
+    const dur = wobble(0.12);
+    click(voice, 0, 0.2);
+    clang(voice, { base: wobble(430), dur: dur * 0.85, gain: 0.15, drop: true });
+    hiss(voice, { freq: 1800, to: 700, q: 1.5, dur: dur * 0.45, gain: 0.15 });
+    tone(voice, { wave: 'triangle', from: 124, to: 74, dur: dur * 0.6, gain: 0.22, lp: 320, attack: 0.002, drive: 1.8 });
+    return dur;
+  },
+
+  /** 重击：更闷更沉，过载的低频撞击 + 低通噪声推力 + 低钟体。 */
+  heavy: (voice) => {
+    const dur = wobble(0.38);
+    click(voice, 0, 0.22);
+    tone(voice, { wave: 'sine', from: 122, to: 44, dur, gain: 0.5, lp: 260, attack: 0.004, drive: 3 });
+    hiss(voice, { freq: 420, to: 130, q: 0.9, dur: dur * 0.8, gain: 0.24, type: 'lowpass', drive: 2 });
+    clang(voice, { base: 236, dur: 0.2, gain: 0.09, delay: 0.006 });
+    return dur;
+  },
+
+  /** 击杀：碎裂 —— 两团非谐金属先后炸开，叠一层高频锉屑与过载闷响。 */
+  kill: (voice) => {
+    const dur = wobble(0.55);
+    click(voice, 0, 0.24);
+    hiss(voice, { freq: 3600, to: 1200, q: 1.1, dur: 0.22, gain: 0.26, type: 'highpass' });
+    clang(voice, { base: 520, dur: 0.3, gain: 0.12, drop: true });
+    clang(voice, { base: 880, dur: 0.18, gain: 0.06, delay: 0.05, drop: true });
+    tone(voice, { wave: 'sine', from: 96, to: 38, dur, gain: 0.4, lp: 220, delay: 0.02, drive: 2.5 });
     return dur + 0.1;
   },
 
-  /** 治疗：发条上紧，五级上行棘轮脉冲，每齿配一声金属咔。 */
+  /** 治疗：发条上紧 —— 五级棘轮咔，齿轮咬合用噪声 + 低钟体，不用方波（会像电子音）。 */
   heal: (voice) => {
     const steps = [520, 610, 705, 810, 935];
     let total = 0;
     for (let i = 0; i < steps.length; i += 1) {
       const f = steps[i] ?? 520;
       const at = i * 0.062;
-      tone(voice, { wave: 'square', from: f, to: f * 1.01, dur: 0.05, gain: 0.13, bp: f * 1.8, q: 5, delay: at, attack: 0.002 });
-      hiss(voice, { freq: 3200, q: 3, dur: 0.02, gain: 0.06, delay: at });
-      total = at + 0.05;
+      hiss(voice, { freq: 3400, q: 2.2, dur: 0.016, gain: 0.07, delay: at });
+      clang(voice, { base: f * 0.5, dur: 0.06, gain: 0.075, delay: at });
+      total = at + 0.06;
     }
     return total + 0.1;
   },
 
-  /** 移动落格：一声轻踏 —— 齿轮咔 + 很轻的低频脚步。 */
+  /** 移动落格：齿轮咔 + 很轻的低频脚步。 */
   move: (voice) => {
-    const dur = wobble(0.06);
-    hiss(voice, { freq: 1900, q: 4, dur: dur * 0.5, gain: 0.1 });
-    tone(voice, { wave: 'triangle', from: 260, to: 190, dur, gain: 0.12, lp: 900 });
+    const dur = wobble(0.07);
+    click(voice, 0, 0.1);
+    hiss(voice, { freq: 1200, to: 600, q: 1.3, dur: dur * 0.6, gain: 0.1 });
+    tone(voice, { wave: 'triangle', from: 180, to: 118, dur, gain: 0.1, lp: 480 });
     return dur;
   },
 
@@ -270,40 +334,42 @@ const RECIPES: Record<SfxKind, Recipe> = {
     return dur + 0.1;
   },
 
-  /** 按钮点击：极短的机械咔嗒，高频噪声 + 方波快速下滑。 */
+  /** 按钮点击：机械咔嗒 —— 瞬态咔 + 低频闷响，去掉方波（最像「嘀」的就是它）。 */
   ui: (voice) => {
     const dur = wobble(0.05);
-    tone(voice, { wave: 'square', from: 760, to: 620, dur, gain: 0.1, lp: 2200 });
-    hiss(voice, { freq: 3000, q: 2, dur: 0.012, gain: 0.08 });
+    click(voice, 0, 0.16);
+    tone(voice, { wave: 'triangle', from: 300, to: 190, dur, gain: 0.1, lp: 760 });
     return dur;
   },
 
-  /** 胜利：上行小音阶（C-E-G-C），每音带一片短铃泛音，收尾呲一口蒸汽。 */
+  /** 胜利：上行音阶压暗 + 金属终止音 + 一口蒸汽，避免纯合成音阶的塑料感。 */
   victory: (voice) => {
     const notes = [523, 659, 784, 1047];
     let total = 0;
     for (let i = 0; i < notes.length; i += 1) {
       const f = notes[i] ?? 523;
       const at = i * 0.13;
-      tone(voice, { wave: 'triangle', from: f, dur: 0.22, gain: 0.16, lp: 3200, delay: at, attack: 0.008 });
-      tone(voice, { wave: 'square', from: f * 2, dur: 0.1, gain: 0.05, bp: f * 2.5, q: 6, delay: at });
+      tone(voice, { wave: 'triangle', from: f, dur: 0.22, gain: 0.15, lp: 2400, delay: at, attack: 0.008, drive: 1.6 });
+      clang(voice, { base: f, dur: 0.12, gain: 0.05, delay: at });
       total = at + 0.22;
     }
-    hiss(voice, { freq: 5200, q: 1.2, dur: 0.3, gain: 0.06, delay: 0.39 });
-    return total + 0.2;
+    hiss(voice, { freq: 5200, q: 1.2, dur: 0.3, gain: 0.07, delay: 0.39, type: 'highpass' });
+    clang(voice, { base: 523, dur: 0.26, gain: 0.07, delay: 0.4 });
+    return total + 0.25;
   },
 
-  /** 失败：下行音阶 + 泄气的低频长音，整体闷、收得慢。 */
+  /** 失败：下行音阶 + 泄气长音，整体闷、收得慢。 */
   defeat: (voice) => {
     const notes = [440, 370, 311, 233];
     let total = 0;
     for (let i = 0; i < notes.length; i += 1) {
       const f = notes[i] ?? 233;
       const at = i * 0.17;
-      tone(voice, { wave: 'triangle', from: f, to: f * 0.985, dur: 0.3, gain: 0.15, lp: 1200, delay: at, attack: 0.012 });
+      tone(voice, { wave: 'triangle', from: f, to: f * 0.985, dur: 0.3, gain: 0.14, lp: 1100, delay: at, attack: 0.012, drive: 1.5 });
       total = at + 0.3;
     }
-    tone(voice, { wave: 'sine', from: 110, to: 62, dur: 0.9, gain: 0.22, lp: 300, delay: 0.5 });
+    hiss(voice, { freq: 900, to: 260, q: 0.8, dur: 0.7, gain: 0.12, delay: 0.36, type: 'lowpass' });
+    tone(voice, { wave: 'sine', from: 110, to: 58, dur: 0.9, gain: 0.22, lp: 280, delay: 0.5 });
     return Math.max(total, 1.4) + 0.1;
   },
 };
