@@ -1,7 +1,8 @@
 import type { BattleState } from '../core/types';
+import { SAVE_STORAGE_KEY } from '../app/keys';
 import { deserializeBattle, serializeBattle } from './save';
 
-export const SAVE_KEY = 'clockwork-apprentice:save:v2';
+export const SAVE_KEY = SAVE_STORAGE_KEY;
 
 function storage(): Storage | null {
   try {

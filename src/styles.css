@@ -383,6 +383,135 @@ canvas.board {
   opacity: 1;
 }
 
+/* 反馈开关 */
+.feedback-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.toggle input {
+  width: 13px;
+  height: 13px;
+  accent-color: var(--brass);
+  cursor: pointer;
+}
+
+.toggle:hover {
+  color: var(--paper);
+}
+
+/* 回合帘幕：上下两条铁片扫过，不做全屏遮罩，不挡操作 */
+.curtain {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.curtain[hidden] {
+  display: none;
+}
+
+.curtain::before,
+.curtain::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--brass);
+  opacity: 0.75;
+}
+
+.curtain::before {
+  top: 0;
+}
+
+.curtain::after {
+  bottom: 0;
+}
+
+.curtain span {
+  padding: 4px 14px;
+  border: 1px solid var(--brass-dark);
+  background: rgba(20, 17, 26, 0.9);
+  color: var(--brass-light);
+  font-size: 13px;
+  letter-spacing: 3px;
+}
+
+.curtain-play::before,
+.curtain-play::after {
+  animation: curtain-sweep 560ms ease-out;
+}
+
+.curtain-play span {
+  animation: curtain-label 560ms ease-out;
+}
+
+@keyframes curtain-sweep {
+  from {
+    transform: scaleY(6);
+    opacity: 0;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 0.75;
+  }
+}
+
+@keyframes curtain-label {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* 队列首位呼吸高亮：告诉玩家「现在轮到他」，不靠闪烁抢注意力 */
+.queue-item-active {
+  animation: queue-breathe 1.8s ease-in-out infinite;
+}
+
+@keyframes queue-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(229, 185, 92, 0);
+  }
+  50% {
+    box-shadow: 0 0 0 2px rgba(229, 185, 92, 0.35);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .queue-item-active,
+  .curtain-play::before,
+  .curtain-play::after,
+  .curtain-play span {
+    animation: none;
+  }
+}
+
 @media (max-width: 860px) {
   .hud-main {
     flex-direction: column;

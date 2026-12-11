@@ -20,12 +20,38 @@ export interface RenderView {
   offsets: ReadonlyMap<string, Vec2>;
   /** 单位 id → 受击闪白强度（0..1）。 */
   flashes: ReadonlyMap<string, number>;
+  /** 屏幕震动偏移（像素），整块棋盘内容一起偏。 */
+  shake?: { x: number; y: number };
 }
 
-export function renderBoard(ctx: CanvasRenderingContext2D, state: BattleState, view: RenderView): void {
+/** 叠在棋盘上的效果层：只依赖结构（有没有 draw），不依赖具体实现。 */
+export interface EffectLayers {
+  /** 死亡碎屑，画在单位之上。 */
+  particles: { draw(ctx: CanvasRenderingContext2D, tile: number): void };
+  /** 伤害飘字，画在最上层（碎屑之上）。 */
+  feedback: { draw(ctx: CanvasRenderingContext2D, tile: number): void };
+}
+
+/** 没有效果层时也要能画（测试、无音效的降级路径都走这里）。 */
+const NO_EFFECTS: EffectLayers = {
+  particles: { draw: () => {} },
+  feedback: { draw: () => {} },
+};
+
+export function renderBoard(
+  ctx: CanvasRenderingContext2D,
+  state: BattleState,
+  view: RenderView,
+  effects: EffectLayers = NO_EFFECTS,
+): void {
   ctx.clearRect(0, 0, BOARD_PX_W, BOARD_PX_H);
   ctx.fillStyle = PALETTE.ink;
   ctx.fillRect(0, 0, BOARD_PX_W, BOARD_PX_H);
+
+  // 震动只偏移「内容」，底噪与清屏留在原位，避免边缘出现撕口
+  const shake = view.shake ?? { x: 0, y: 0 };
+  ctx.save();
+  ctx.translate(Math.round(shake.x), Math.round(shake.y));
 
   drawFloor(ctx);
   drawReachable(ctx, view);
@@ -37,7 +63,11 @@ export function renderBoard(ctx: CanvasRenderingContext2D, state: BattleState, v
   }
 
   drawWarnings(ctx, view);
+  effects.particles.draw(ctx, TILE);
+  effects.feedback.draw(ctx, TILE);
   drawFrame(ctx);
+
+  ctx.restore();
 }
 
 function drawFloor(ctx: CanvasRenderingContext2D): void {
@@ -113,12 +143,14 @@ function drawUnit(ctx: CanvasRenderingContext2D, unit: UnitState, view: RenderVi
   if (unit.team === 'player') drawPlayerSprite(ctx, bodyX, bodyY);
   else drawEnemySprite(ctx, bodyX, bodyY);
 
-  drawHpBar(ctx, unit, bodyX, bodyY + 24);
+  // 血条抖动只跟闪白的前半段（约 100ms）：读得出「这一下打到了」，又不至于一直在抖
+  const flash = view.flashes.get(unit.id) ?? 0;
+  const jitter = flash > 0.5 ? (Math.round(flash * 37) % 3) - 1 : 0;
+  drawHpBar(ctx, unit, bodyX + jitter, bodyY + 24);
   ctx.restore();
 
   if (isActive) drawActiveBrackets(ctx, baseX, baseY);
 
-  const flash = view.flashes.get(unit.id) ?? 0;
   if (flash > 0) {
     ctx.fillStyle = `rgba(232, 220, 192, ${(flash * 0.65).toFixed(3)})`;
     ctx.fillRect(baseX + 2, baseY + 2, TILE - 4, TILE - 4);

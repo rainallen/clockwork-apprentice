@@ -1,3 +1,4 @@
+import type { FeedbackPrefs } from '../app/settings';
 import type { Outcome, SkillDef, SkillId, Team, UnitState } from '../core/types';
 
 export interface HudHandlers {
@@ -6,6 +7,8 @@ export interface HudHandlers {
   onExport(): void;
   onImport(file: File): void;
   onNewRun(): void;
+  /** 反馈开关变化（音效 / 屏震 / 飘字）。 */
+  onToggleFeedback(kind: keyof FeedbackPrefs, on: boolean): void;
 }
 
 /** 次序队列里的一行。 */
@@ -27,6 +30,10 @@ export interface Hud {
   setSaveTime(at: Date | null): void;
   notify(message: string): void;
   setOutcome(outcome: Outcome): void;
+  /** 把当前开关状态回显到复选框上。 */
+  setFeedbackPrefs(prefs: FeedbackPrefs): void;
+  /** 回合/行动切换的短帘幕（点一下就消失，不挡操作）。 */
+  flashCurtain(label: string): void;
 }
 
 const TEMPLATE = `
@@ -55,9 +62,15 @@ const TEMPLATE = `
       <button type="button" class="btn" data-action="import">导入存档</button>
       <button type="button" class="btn btn-danger" data-action="new-run">新开一局</button>
     </div>
+    <div class="feedback-toggles" data-toggles aria-label="反馈开关">
+      <label class="toggle"><input type="checkbox" data-toggle="sfx" /> 音效</label>
+      <label class="toggle"><input type="checkbox" data-toggle="shake" /> 屏幕震动</label>
+      <label class="toggle"><input type="checkbox" data-toggle="numbers" /> 伤害飘字</label>
+    </div>
     <output class="toast" data-toast></output>
     <input type="file" accept="application/json,.json" data-file hidden />
   </footer>
+  <div class="curtain" data-curtain hidden><span data-curtain-label></span></div>
   <div class="outcome" data-outcome hidden>
     <div class="outcome-card">
       <p class="outcome-title" data-outcome-title></p>
@@ -114,6 +127,18 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
     if (file) handlers.onImport(file);
     fileInput.value = '';
   });
+
+  const toggleInputs = root.querySelectorAll<HTMLInputElement>('[data-toggle]');
+  for (const input of toggleInputs) {
+    input.addEventListener('change', () => {
+      const kind = input.dataset.toggle as keyof FeedbackPrefs | undefined;
+      if (kind) handlers.onToggleFeedback(kind, input.checked);
+    });
+  }
+
+  const curtain = must<HTMLElement>(root, '[data-curtain]');
+  const curtainLabel = must<HTMLElement>(root, '[data-curtain-label]');
+  let curtainTimer = 0;
 
   let toastTimer = 0;
 
@@ -199,6 +224,25 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
         outcome === 'victory'
           ? '机械造物全部停摆。M2 会把这里接成「跑图 → 下一场战斗」。'
           : '钟表学徒倒下了。这一局结束——肉鸽的单局到此为止，局外解锁留到 M4。';
+    },
+    setFeedbackPrefs(prefs) {
+      for (const input of toggleInputs) {
+        const kind = input.dataset.toggle as keyof FeedbackPrefs | undefined;
+        if (kind) input.checked = prefs[kind];
+      }
+    },
+    flashCurtain(label) {
+      curtainLabel.textContent = label;
+      curtain.hidden = false;
+      curtain.classList.remove('curtain-play');
+      // 读一次 offsetWidth 逼重排，连续切换回合时动画才会重播
+      void curtain.offsetWidth;
+      curtain.classList.add('curtain-play');
+      window.clearTimeout(curtainTimer);
+      curtainTimer = window.setTimeout(() => {
+        curtain.hidden = true;
+        curtain.classList.remove('curtain-play');
+      }, 620);
     },
   };
 }

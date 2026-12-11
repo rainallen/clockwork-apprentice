@@ -23,12 +23,16 @@ function makeContextStub(): CanvasRenderingContext2D {
     fill: noop,
     setLineDash: noop,
     setTransform: noop,
+    translate: noop,
     fillText: noop,
     strokeStyle: '',
     fillStyle: '',
     lineWidth: 1,
     globalAlpha: 1,
     imageSmoothingEnabled: false,
+    font: '',
+    textAlign: 'center',
+    textBaseline: 'middle',
   } as unknown as CanvasRenderingContext2D;
 }
 
@@ -85,14 +89,37 @@ afterEach(() => {
 });
 
 describe('Game 冒烟', () => {
-  it('装起来就有完整的 HUD：次序队列 7 行、技能栏 3 个按钮', () => {
+  it('装起来就有完整的 HUD：次序队列 7 行、技能栏 3 个按钮、3 个反馈开关', () => {
     const { root, game } = mount();
     game.start();
 
     expect(root.querySelectorAll('.queue-item')).toHaveLength(7);
     // 开局第一个行动者是齿轮鼠（速度 18），所以技能栏是空的
     expect(root.querySelectorAll('[data-skill]')).toHaveLength(0);
+    expect(root.querySelectorAll('[data-toggle]')).toHaveLength(3);
     expect(root.querySelector('[data-turn]')?.textContent).toBe('1');
+  });
+
+  it('关掉屏幕震动会立刻写进本地设置并回显', () => {
+    const { root, game } = mount();
+    game.start();
+
+    const shake = root.querySelector<HTMLInputElement>('[data-toggle="shake"]');
+    expect(shake).not.toBeNull();
+    if (!shake) return;
+    expect(shake.checked).toBe(true);
+
+    shake.checked = false;
+    shake.dispatchEvent(new Event('change'));
+
+    const raw = localStorage.getItem('clockwork-apprentice:prefs:v1');
+    expect(raw).not.toBeNull();
+    const prefs = JSON.parse(raw ?? '{}') as { shake?: boolean };
+    expect(prefs.shake).toBe(false);
+    // 重新挂载后要从存档读回开关状态
+    const remount = mount();
+    const shake2 = remount.root.querySelector<HTMLInputElement>('[data-toggle="shake"]');
+    expect(shake2?.checked).toBe(false);
   });
 
   it('敌方会自己按节拍行动：齿轮鼠走位后队列推进', () => {
