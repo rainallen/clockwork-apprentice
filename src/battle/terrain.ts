@@ -35,6 +35,13 @@ export const PROP_HP: Record<PropKind, number> = {
   valve: 4,
 };
 
+/** 物件的显示名（结算日志与提示用）。 */
+export const PROP_NAMES: Record<PropKind, string> = {
+  crate: '木箱',
+  pipe: '铜管',
+  valve: '蒸汽阀',
+};
+
 /** 敌方出生列（x = BOARD_W - 1 = 7）：每张图都必须空且可通行。 */
 const ENEMY_SPAWN_COL = BOARD_W - 1;
 

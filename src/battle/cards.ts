@@ -1,11 +1,12 @@
 import { scaleEffect, type CardDef } from '../core/cards';
-import { inBounds, manhattan, neighbors, tileKey, type Vec2 } from '../core/grid';
+import { inBounds, manhattan, neighbors, tileKey, vec, type Vec2 } from '../core/grid';
 import type { BattleState, UnitState } from '../core/types';
 import { CARDS } from './blueprints';
 import { createRng, shuffleCards } from './deck';
 import { occupiedTiles } from './movement';
 import { delayUnit, hastenUnit } from './timing';
 import { isAlive, PUSH_IMPACT, unitAt } from './skills';
+import { PROP_NAMES } from './terrain';
 import { blocksTile, damageProp, propAt } from './terrainState';
 
 /**
@@ -26,6 +27,8 @@ export interface CardResult {
   shifted: number;
   /** 突进/机动造成的位移，供移动补间演出。 */
   move?: { unitId: string; from: Vec2; to: Vec2 };
+  /** 本次打塌了可破坏物件（途径①：物件是直接目标）。 */
+  propDestroyed?: boolean;
 }
 
 function fail(log: string): CardResult {
@@ -56,14 +59,20 @@ export function cardTiles(state: BattleState, unitId: string, def: CardDef): Set
   switch (effect.kind) {
     case 'damage':
     case 'scrapDamage':
-    case 'delay':
+    case 'dash': {
       for (const other of state.units) {
         if (!isAlive(other) || other.team === unit.team) continue;
         if (manhattan(unit.pos, other.pos) <= effect.range) tiles.add(tileKey(other.pos));
       }
+      // 途径①（M4 拆场景）：可破坏物件在射程内就是直接目标，砸塌开路
+      for (const prop of state.terrain?.props ?? []) {
+        if (prop.hp > 0 && manhattan(unit.pos, vec(prop.x, prop.y)) <= effect.range) {
+          tiles.add(tileKey(vec(prop.x, prop.y)));
+        }
+      }
       return tiles;
-    case 'dash':
-      // 突进牌：range 是「能瞄多远」，真正的攻击距离永远是相邻（冲过去再打）
+    }
+    case 'delay':
       for (const other of state.units) {
         if (!isAlive(other) || other.team === unit.team) continue;
         if (manhattan(unit.pos, other.pos) <= effect.range) tiles.add(tileKey(other.pos));
@@ -138,7 +147,30 @@ function strike(
   name: string,
 ): CardResult {
   const target = pickUnit(state, pick);
-  if (!target || !isAlive(target) || target.team === attacker.team) return fail('要选一个敌方单位');
+  if (!target) {
+    // 格子上没有单位——若是可破坏物件，把伤害转给它（M4 拆场景途径①）
+    if (!pick) return fail('要选一个敌方单位');
+    const prop = propAt(state.terrain, pick.x, pick.y);
+    if (!prop) return fail('要选一个敌方单位');
+    if (manhattan(attacker.pos, pick) > range) return fail('目标不在射程内');
+
+    const damage = Math.min(amount, prop.hp);
+    const outcome = damageProp(state.terrain, prop.id, amount);
+    return {
+      ok: true,
+      log: `${attacker.name}「${name}」砸在${PROP_NAMES[prop.kind]}上${
+        outcome.destroyed ? `，${PROP_NAMES[prop.kind]}被砸塌了` : `，它受 ${damage} 点`
+      }`,
+      damage,
+      heal: 0,
+      killed: null,
+      pushed: 0,
+      shifted: 0,
+      propDestroyed: outcome.destroyed,
+    };
+  }
+
+  if (!isAlive(target) || target.team === attacker.team) return fail('要选一个敌方单位');
   if (manhattan(attacker.pos, target.pos) > range) return fail('目标不在射程内');
 
   const damage = Math.min(amount, target.hp);
@@ -194,7 +226,11 @@ function dash(
   name: string,
 ): CardResult {
   const target = pickUnit(state, pick);
-  if (!target || !isAlive(target) || target.team === attacker.team) return fail('要选一个敌方单位');
+  if (!target) {
+    // 格子上没有单位——冲着可破坏物件去（M4 拆场景途径①）
+    return dashProp(state, attacker, distance, amount, range, pick, name);
+  }
+  if (!isAlive(target) || target.team === attacker.team) return fail('要选一个敌方单位');
   if (manhattan(attacker.pos, target.pos) > range) return fail('目标不在突进范围内');
 
   const from = attacker.pos;
@@ -227,6 +263,61 @@ function dash(
     killed: isAlive(target) ? null : target.id,
     pushed: 0,
     shifted: 0,
+    ...(move ? { move } : {}),
+  };
+}
+
+/**
+ * 突进打物件：冲到相邻格再撞一下。路径规则与打单位一致——
+ * 被别的物件/单位挡路时冲不到相邻，就「冲过去但够不着」。
+ */
+function dashProp(
+  state: BattleState,
+  attacker: UnitState,
+  distance: number,
+  amount: number,
+  range: number,
+  pick: Vec2 | null,
+  name: string,
+): CardResult {
+  if (!pick) return fail('要选一个敌方单位');
+  const prop = propAt(state.terrain, pick.x, pick.y);
+  if (!prop) return fail('要选一个敌方单位');
+  if (manhattan(attacker.pos, pick) > range) return fail('目标不在突进范围内');
+
+  const from = attacker.pos;
+  // 攻击距离固定为 1：突进是近战，range 只决定「能瞄多远」
+  const path = approachPath(state, attacker, pick, 1, distance);
+  const stopped = path.length > 0 ? (path[path.length - 1] ?? from) : from;
+  const move = path.length > 0 ? { unitId: attacker.id, from, to: stopped } : undefined;
+  if (path.length > 0) attacker.pos = stopped;
+
+  if (manhattan(attacker.pos, pick) > 1) {
+    return {
+      ok: true,
+      log: `${attacker.name} 冲过去但够不着${PROP_NAMES[prop.kind]}`,
+      damage: 0,
+      heal: 0,
+      killed: null,
+      pushed: 0,
+      shifted: 0,
+      ...(move ? { move } : {}),
+    };
+  }
+
+  const damage = Math.min(amount, prop.hp);
+  const outcome = damageProp(state.terrain, prop.id, amount);
+  return {
+    ok: true,
+    log: `${attacker.name}「${name}」撞上${PROP_NAMES[prop.kind]}，${
+      outcome.destroyed ? '把它砸塌了' : `它受 ${damage} 点`
+    }`,
+    damage,
+    heal: 0,
+    killed: null,
+    pushed: 0,
+    shifted: 0,
+    propDestroyed: outcome.destroyed,
     ...(move ? { move } : {}),
   };
 }

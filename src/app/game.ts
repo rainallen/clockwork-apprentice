@@ -403,7 +403,7 @@ export class Game {
         targetTile,
         result.damage,
         result.heal,
-        result.killed !== null,
+        result.killed !== null || result.propDestroyed === true,
         false,
         result.damage,
       );
