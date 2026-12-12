@@ -2,6 +2,7 @@ import { scaleEffect, type CardDef } from '../core/cards';
 import { inBounds, manhattan, neighbors, tileKey, type Vec2 } from '../core/grid';
 import type { BattleState, UnitState } from '../core/types';
 import { CARDS } from './blueprints';
+import { createRng, shuffleCards } from './deck';
 import { occupiedTiles } from './movement';
 import { delayUnit, hastenUnit } from './timing';
 import { isAlive, PUSH_IMPACT, unitAt } from './skills';
@@ -54,6 +55,7 @@ export function cardTiles(state: BattleState, unitId: string, def: CardDef): Set
   const effect = scaleEffect(def.effect, 1);
   switch (effect.kind) {
     case 'damage':
+    case 'scrapDamage':
     case 'delay':
       for (const other of state.units) {
         if (!isAlive(other) || other.team === unit.team) continue;
@@ -100,6 +102,11 @@ export function applyCard(
   switch (effect.kind) {
     case 'damage':
       return strike(state, unit, effect.amount, effect.range, effect.push, pick, def.name);
+    case 'scrapDamage': {
+      // 弃牌触发：打出瞬间按当前弃牌堆张数计算（打出去的这张还没进弃牌堆）
+      const extra = unit.cards?.discard.length ?? 0;
+      return strike(state, unit, effect.base + effect.perCard * extra, effect.range, effect.push, pick, def.name);
+    }
     case 'dash':
       return dash(state, unit, effect.distance, effect.amount, effect.range, pick, def.name);
     case 'heal':
@@ -110,6 +117,8 @@ export function applyCard(
       return hasten(state, unit, effect.steps, def.name);
     case 'delay':
       return postpone(state, unit, effect.steps, effect.range, pick, def.name);
+    case 'recycle':
+      return recycle(state, unit, def.name);
     default:
       return fail('这张牌没有可结算的效果');
   }
@@ -249,8 +258,43 @@ function dashTo(
   };
 }
 
-function hasten(state: BattleState, unit: UnitState, steps: number, name: string): CardResult {
-  const shift = hastenUnit(state.queue, unit.id, steps);
+/**
+ * 回收：把弃牌堆整堆洗回牌库。
+ * 随机源走 seed + shuffleTick（与抽牌同一约定），洗过 shuffleTick +1，
+ * 读档回来能重现同一副牌的顺序。
+ */
+function recycle(state: BattleState, unit: UnitState, name: string): CardResult {
+  const piles = unit.cards;
+  const count = piles?.discard.length ?? 0;
+  if (!piles || count === 0) {
+    return {
+      ok: true,
+      log: `${unit.name}「${name}」的弃牌堆是空的，什么也没回收`,
+      damage: 0,
+      heal: 0,
+      killed: null,
+      pushed: 0,
+      shifted: 0,
+    };
+  }
+
+  const rng = createRng((state.seed + state.shuffleTick) >>> 0);
+  state.shuffleTick += 1;
+  piles.deck.push(...piles.discard);
+  piles.discard.length = 0;
+  shuffleCards(piles.deck, rng);
+  return {
+    ok: true,
+    log: `${unit.name}「${name}」把 ${count} 张弃牌洗回牌库`,
+    damage: 0,
+    heal: 0,
+    killed: null,
+    pushed: 0,
+    shifted: 0,
+  };
+}
+
+function hasten(state: BattleState, unit: UnitState, steps: number, name: string): CardResult {  const shift = hastenUnit(state.queue, unit.id, steps);
   state.queue = shift.queue;
   const log =
     shift.blocked === 'locked'

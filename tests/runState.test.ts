@@ -50,7 +50,7 @@ function rawOf(run: RunState): RawRun {
 }
 
 describe('runState · 建局', () => {
-  it('createRun(42)：三人、每人 8 张牌、layer 0、金币 0，同 seed 深度相等', () => {
+  it('createRun(42)：三人、每人 9 张牌、layer 0、金币 0，同 seed 深度相等', () => {
     const run = createRun(SEED);
 
     expect(run.version).toBe(RUN_VERSION);
@@ -67,7 +67,7 @@ describe('runState · 建局', () => {
     expect(unitIds.size).toBe(3);
 
     for (const member of run.party) {
-      expect(member.deck).toHaveLength(8);
+      expect(member.deck).toHaveLength(9);
       expect(member.hp).toBe(member.maxHp);
       expect(member.maxHp).toBe(BLUEPRINTS[member.blueprint]?.hp);
     }

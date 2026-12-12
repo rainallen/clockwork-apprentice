@@ -43,6 +43,11 @@ function shuffle<T>(list: T[], rng: Rng): void {
   }
 }
 
+/** 洗一个牌堆（回收词条把弃牌堆洗回牌库时用）；与内部洗牌同一条实现。 */
+export function shuffleCards(list: CardInstance[], rng: Rng): void {
+  shuffle(list, rng);
+}
+
 /**
  * 抽手牌：从牌库抽 count 张（默认 3）。牌库不够时把弃牌堆洗回牌库再抽。
  *

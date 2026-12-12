@@ -29,7 +29,25 @@ function crowdedBoard(): BattleState {
   place('e-rustmite-b', 3, 4);
   place('e-cograt-a', 2, 2);
   place('e-boiler', 4, 4);
+
+  // 给学徒留两张弃牌：回收词条（salvage）要在有弃牌的局里才能看出效果
+  const apprentice = findUnit(state, 'u-apprentice');
+  if (apprentice?.cards) {
+    apprentice.cards.discard.push({ id: 'wrench-strike', level: 1 });
+    apprentice.cards.discard.push({ id: 'cut-in', level: 1 });
+  }
   return state;
+}
+
+/** 牌堆签名：牌库/弃牌堆/手牌的张数序列（回收词条改变的是牌堆，不是单位或队列）。 */
+function pileSignature(state: BattleState): string {
+  return state.units
+    .map((unit) =>
+      unit.cards
+        ? `${unit.id}:${unit.cards.deck.length}/${unit.cards.discard.length}/${unit.cards.hand.length}`
+        : unit.id,
+    )
+    .join('|');
 }
 
 describe('卡表全量审计', () => {
@@ -52,10 +70,12 @@ describe('卡表全量审计', () => {
       const queueBefore = state.queue.join(',');
 
       if (!needsTile(def)) {
+        const pilesBefore = pileSignature(state);
         const result = applyCard(state, 'u-apprentice', def, 1, null);
         expect(result.ok).toBe(true);
-        // 无目标牌至少要有位移或时序效果，否则就是空牌
-        const changedSomething = result.move !== undefined || result.shifted > 0;
+        // 无目标牌至少要有位移、时序或牌堆变化，否则就是空牌
+        const changedSomething
+          = result.move !== undefined || result.shifted > 0 || pileSignature(state) !== pilesBefore;
         expect(changedSomething).toBe(true);
         return;
       }

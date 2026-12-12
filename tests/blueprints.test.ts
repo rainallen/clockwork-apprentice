@@ -9,11 +9,13 @@ import { UPGRADE_DAMAGE_SCALE, type CardDef, type CardEffect } from '../src/core
 
 const ALLOWED_KINDS: readonly CardEffect['kind'][] = [
   'damage',
+  'scrapDamage',
   'heal',
   'dash',
   'selfmove',
   'hasten',
   'delay',
+  'recycle',
 ];
 
 const ALL_CARDS: ReadonlyArray<readonly [string, CardDef]> = Object.entries(CARDS);
@@ -22,6 +24,7 @@ const ALL_CARDS: ReadonlyArray<readonly [string, CardDef]> = Object.entries(CARD
 function expectedTarget(kind: CardEffect['kind']): CardDef['target'] {
   switch (kind) {
     case 'damage':
+    case 'scrapDamage':
     case 'dash':
     case 'delay':
       return 'enemy';
@@ -29,14 +32,15 @@ function expectedTarget(kind: CardEffect['kind']): CardDef['target'] {
       return 'ally';
     case 'selfmove':
     case 'hasten':
+    case 'recycle':
       return 'none';
   }
 }
 
 describe('牌表 CARDS', () => {
-  it('10-12 张牌，id 与键一致', () => {
+  it('10-14 张牌，id 与键一致', () => {
     expect(ALL_CARDS.length).toBeGreaterThanOrEqual(10);
-    expect(ALL_CARDS.length).toBeLessThanOrEqual(12);
+    expect(ALL_CARDS.length).toBeLessThanOrEqual(14);
     for (const [key, def] of ALL_CARDS) {
       expect(def.id).toBe(key);
       expect(key).toMatch(/^[a-z]+(-[a-z]+)*$/);
@@ -51,7 +55,7 @@ describe('牌表 CARDS', () => {
     }
   });
 
-  it('效果 kind 只在允许的 6 种里，且 target 与效果一致', () => {
+  it('效果 kind 只在允许的 8 种里，且 target 与效果一致', () => {
     for (const [key, def] of ALL_CARDS) {
       expect(ALLOWED_KINDS, `${key} 的 kind 非法`).toContain(def.effect.kind);
       expect(def.target, `${key} 的 target 与效果不一致`).toBe(expectedTarget(def.effect.kind));
@@ -78,6 +82,19 @@ describe('牌表 CARDS', () => {
           expect(effect.range, `${key} 射程越界`).toBeLessThanOrEqual(3);
           expect(effect.push, `${key} 推撞越界`).toBeGreaterThanOrEqual(0);
           expect(effect.push, `${key} 推撞越界`).toBeLessThanOrEqual(1);
+          break;
+        case 'scrapDamage':
+          // 弃牌触发：基础值低于同级直伤（后期靠弃牌堆滚起来），perCard 是成长曲线
+          expect(effect.base, `${key} 基础伤害越界`).toBeGreaterThanOrEqual(3);
+          expect(effect.base, `${key} 基础伤害越界`).toBeLessThanOrEqual(6);
+          expect(effect.perCard, `${key} 每张弃牌加成越界`).toBeGreaterThanOrEqual(1);
+          expect(effect.perCard, `${key} 每张弃牌加成越界`).toBeLessThanOrEqual(2);
+          expect(effect.range, `${key} 射程越界`).toBeGreaterThanOrEqual(1);
+          expect(effect.range, `${key} 射程越界`).toBeLessThanOrEqual(3);
+          expect(effect.push, `${key} 推撞越界`).toBeGreaterThanOrEqual(0);
+          expect(effect.push, `${key} 推撞越界`).toBeLessThanOrEqual(1);
+          break;
+        case 'recycle':
           break;
         case 'heal':
           expect(effect.amount, `${key} 治疗越界`).toBeGreaterThanOrEqual(4);
@@ -129,13 +146,13 @@ describe('蓝图 BLUEPRINTS', () => {
     }
   });
 
-  it('每套牌库 6-10 张（实际 8），引用的牌都在 CARDS 里', () => {
+  it('每套牌库 6-10 张（实际 9），引用的牌都在 CARDS 里', () => {
     for (const id of EXPECTED_IDS) {
       const blueprint = BLUEPRINTS[id];
       if (!blueprint) throw new Error(`缺蓝图 ${id}`);
       expect(blueprint.deck.length).toBeGreaterThanOrEqual(6);
       expect(blueprint.deck.length).toBeLessThanOrEqual(10);
-      expect(blueprint.deck.length).toBe(8);
+      expect(blueprint.deck.length).toBe(9);
       for (const card of blueprint.deck) {
         expect(Object.prototype.hasOwnProperty.call(CARDS, card.id), `${id} 引用了不存在的牌 ${card.id}`).toBe(true);
         expect([1, 2]).toContain(card.level);
@@ -143,7 +160,7 @@ describe('蓝图 BLUEPRINTS', () => {
     }
   });
 
-  it('每套 8 张里纯伤害牌不超过 4 张，且至少 1 张非伤害牌', () => {
+  it('每套 9 张里纯伤害牌不超过 4 张，且至少 1 张非伤害牌', () => {
     for (const id of EXPECTED_IDS) {
       const blueprint = BLUEPRINTS[id];
       if (!blueprint) throw new Error(`缺蓝图 ${id}`);
@@ -170,7 +187,7 @@ describe('蓝图 BLUEPRINTS', () => {
 describe('blueprintDeck', () => {
   it('返回牌库副本：改返回值不影响下一次调用', () => {
     const first = blueprintDeck('apprentice');
-    expect(first.length).toBe(8);
+    expect(first.length).toBe(9);
     const originalId = first[0]?.id;
     const originalLevel = first[0]?.level;
 
@@ -183,11 +200,11 @@ describe('blueprintDeck', () => {
     first.splice(1, 1);
 
     const second = blueprintDeck('apprentice');
-    expect(second.length).toBe(8);
+    expect(second.length).toBe(9);
     expect(second[0]?.id).toBe(originalId);
     expect(second[0]?.level).toBe(originalLevel);
     // 蓝图自身也没被改脏。
-    expect(BLUEPRINTS['apprentice']?.deck.length).toBe(8);
+    expect(BLUEPRINTS['apprentice']?.deck.length).toBe(9);
     expect(BLUEPRINTS['apprentice']?.deck[0]?.level).toBe(1);
   });
 

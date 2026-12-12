@@ -13,6 +13,8 @@ export type CardId = string;
 export type CardEffect =
   /** 单体伤害，可带推撞。range 为曼哈顿距离。 */
   | { kind: 'damage'; amount: number; range: number; push: number }
+  /** 弃牌触发：伤害 = base + perCard × 自己弃牌堆张数（打出瞬间计算）。 */
+  | { kind: 'scrapDamage'; base: number; perCard: number; range: number; push: number }
   /** 治疗（可指向自己）。 */
   | { kind: 'heal'; amount: number; range: number }
   /** 位移突进：先朝目标移动至多 distance 格，再打一下。 */
@@ -22,7 +24,9 @@ export type CardEffect =
   /** 时序·插队：把自己在本轮队列里提前 steps 位。 */
   | { kind: 'hasten'; steps: number }
   /** 时序·推后：把目标敌人在本轮队列里推后 steps 位。 */
-  | { kind: 'delay'; steps: number; range: number };
+  | { kind: 'delay'; steps: number; range: number }
+  /** 回收：把弃牌堆整堆洗回牌库（打出去的这张随后才进弃牌堆，不受影响）。 */
+  | { kind: 'recycle' };
 
 /** 牌的选目标方式。none=直接打出（时序/机动类）。 */
 export type CardTargetKind = 'enemy' | 'ally' | 'self' | 'none';
@@ -72,6 +76,9 @@ export function scaleEffect(effect: CardEffect, level: 1 | 2): CardEffect {
   switch (effect.kind) {
     case 'damage':
       return { ...effect, amount: Math.round(effect.amount * UPGRADE_DAMAGE_SCALE) };
+    // 弃牌触发只放大基础值：perCard 是成长曲线，升级把曲线抬一档会滚雪球
+    case 'scrapDamage':
+      return { ...effect, base: Math.round(effect.base * UPGRADE_DAMAGE_SCALE) };
     case 'heal':
       return { ...effect, amount: Math.round(effect.amount * UPGRADE_DAMAGE_SCALE) };
     case 'dash':

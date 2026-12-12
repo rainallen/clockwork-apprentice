@@ -4,7 +4,7 @@
  * 这里只有「静态内容」：牌表 + 我方三套蓝图及其自带牌库。
  * - 牌的结算在 battle/cards.ts（另一条并行线），牌库操作在 battle/deck.ts，
  *   队列时序在 battle/timing.ts；本文件不 import 它们，避免互相覆盖。
- * - 类型契约直接复用 core/cards.ts，效果只允许那 6 种 kind。
+ * - 类型契约直接复用 core/cards.ts，效果只允许那 8 种 kind（6 基础 + 弃牌触发的 scrapDamage + 回收 recycle）。
  *
  * 数值骨架按 Q22「中数字」：HP 15-40、伤害 4-15、治疗 4-10、射程 1-3、
  * 推撞 0-1、位移 1-3、时序 1-2 步。二级牌数值由 scaleEffect 按 1.5 倍取整，
@@ -114,6 +114,23 @@ export const CARDS: Record<CardId, CardDef> = {
     target: 'enemy',
     effect: { kind: 'delay', steps: 2, range: 3 },
   },
+  // 弃牌堆互动词条（M4 补）：一张「弃牌触发」的伤害，一张「回收」整堆洗回
+  'scrap-recast': {
+    id: 'scrap-recast',
+    name: '废料重铸',
+    desc: '相邻一格，3 点伤害 + 自己弃牌堆每张 1 点',
+    upgradedDesc: '相邻一格，5 点伤害 + 自己弃牌堆每张 1 点',
+    target: 'enemy',
+    effect: { kind: 'scrapDamage', base: 3, perCard: 1, range: 1, push: 0 },
+  },
+  'salvage': {
+    id: 'salvage',
+    name: '回收利用',
+    desc: '把弃牌堆整堆洗回牌库（打出的这张随后照常进弃牌堆）',
+    upgradedDesc: '把弃牌堆整堆洗回牌库（打出的这张随后照常进弃牌堆）',
+    target: 'none',
+    effect: { kind: 'recycle' },
+  },
 };
 
 /** 一套蓝图：属性 + 自带牌库。 */
@@ -141,7 +158,7 @@ export const BLUEPRINTS: Record<string, Blueprint> = {
     hp: 26,
     speed: 12,
     moveRange: 4,
-    // 均衡：中距输出 + 两把扳手 + 治疗/调度。
+    // 均衡：中距输出 + 两把扳手 + 治疗/调度，回收利用让打出去的牌快点回来。
     deck: [
       cardInstance('wrench-strike'),
       cardInstance('wrench-strike'),
@@ -151,6 +168,7 @@ export const BLUEPRINTS: Record<string, Blueprint> = {
       cardInstance('wind-up'),
       cardInstance('patch-plate'),
       cardInstance('cut-in'),
+      cardInstance('salvage'),
     ],
   },
   gearling: {
@@ -159,7 +177,7 @@ export const BLUEPRINTS: Record<string, Blueprint> = {
     hp: 18,
     speed: 16,
     moveRange: 3,
-    // 快而脆：远程拉扯 + 突进 + 位移，靠卡齿推后敌人。
+    // 快而脆：远程拉扯 + 突进 + 位移，靠卡齿推后敌人；废料重铸越打越疼。
     deck: [
       cardInstance('rivet-volley'),
       cardInstance('rivet-volley'),
@@ -169,6 +187,7 @@ export const BLUEPRINTS: Record<string, Blueprint> = {
       cardInstance('gear-dash'),
       cardInstance('grit-slip'),
       cardInstance('patch-plate'),
+      cardInstance('scrap-recast'),
     ],
   },
   sentry: {
@@ -177,7 +196,7 @@ export const BLUEPRINTS: Record<string, Blueprint> = {
     hp: 22,
     speed: 8,
     moveRange: 2,
-    // 慢而硬：贴身重击 + 护板自愈，射程短但站得住。
+    // 慢而硬：贴身重击 + 护板自愈，射程短但站得住；废料重铸给慢速单位一个越打越疼的输出。
     deck: [
       cardInstance('heavy-hammer'),
       cardInstance('heavy-hammer'),
@@ -187,6 +206,7 @@ export const BLUEPRINTS: Record<string, Blueprint> = {
       cardInstance('brace-plate'),
       cardInstance('patch-plate'),
       cardInstance('grit-slip'),
+      cardInstance('scrap-recast'),
     ],
   },
 };

@@ -1,6 +1,6 @@
 import { CARDS, BLUEPRINTS } from '../battle/blueprints';
 import { settleParty } from '../battle/battleState';
-import { cardDesc, cardLabel } from '../core/cards';
+import { cardDesc, cardLabel, type CardInstance } from '../core/cards';
 import { PROTAGONIST_ID } from '../core/types';
 import { pickTerrainFor } from '../battle/terrain';
 import { drawEvent } from '../run/events';
@@ -8,6 +8,7 @@ import {
   activeParty,
   applyEffects,
   availableNodes,
+  battleRewardGold,
   completeNode,
   createRun,
   enterNode,
@@ -28,7 +29,7 @@ import { filterPartyByUnlocks, rewardPool, settleRun, swapBlueprint } from '../m
 import { createMetaView } from '../ui/metaView';
 import { tryUnlock } from '../meta/unlocks';
 
-/** 奖励牌默认加给主角（「加到哪个单位」留到 M4 做装配时再选）。 */
+/** 奖励牌默认加给主角（「加到哪个单位」由 askCardRecipient 现场问；工匠升级仍默认主角）。 */
 const REWARD_UNIT = 'u-apprentice';
 /** 工匠服务定价：修补战损 / 换装蓝图（设计文档 Q18：重拼要花资源）。 */
 const CRAFTSMAN_REPAIR_COST = 20;
@@ -262,16 +263,20 @@ export function createRunFlow(root: HTMLElement): RunFlow {
     }
 
     // 战斗给金币：不然商店与修补永远买不起（试玩反馈里的第一条）
-    run.rngTick += 1;
-    const goldReward = 18 + ((run.seed + run.rngTick * 13) % 13);
+    // 精英战加码：金币 +12，且三张奖励里保底一张二级牌
+    const node = run.currentNodeId
+      ? run.map.layers.flat().find((candidate) => candidate.id === run.currentNodeId)
+      : undefined;
+    const elite = node?.kind === 'elite';
+    const goldReward = battleRewardGold(run, elite);
     applyEffects(run, [{ kind: 'gold', amount: goldReward }]);
     save();
-    offerReward(goldReward);
+    offerReward(goldReward, elite);
   }
 
-  function offerReward(goldReward: number): void {
+  function offerReward(goldReward: number, elite: boolean): void {
     // 奖励池 = 已解锁蓝图起步牌 ∪ 显式解锁的卡（M4：卡池随解锁扩大）
-    const cards = rollRewardCards(run, 3, rewardPool(meta));
+    const cards = rollRewardCards(run, 3, rewardPool(meta), elite ? { upgraded: 1 } : undefined);
     if (cards.length === 0) {
       finishNode();
       return;
@@ -297,10 +302,12 @@ export function createRunFlow(root: HTMLElement): RunFlow {
         finishNode();
         return;
       }
-      const outcomes = applyEffects(run, [{ kind: 'addCard', unitId: REWARD_UNIT, card }]);
-      save();
-      const ok = outcomes.every((outcome) => outcome.ok);
-      showMessage(ok ? '收下了' : '没能收下', outcomes.map((outcome) => outcome.log).join('\n'), () => finishNode());
+      askCardRecipient(card, (unitId) => {
+        const outcomes = applyEffects(run, [{ kind: 'addCard', unitId, card }]);
+        save();
+        const ok = outcomes.every((outcome) => outcome.ok);
+        showMessage(ok ? '收下了' : '没能收下', outcomes.map((outcome) => outcome.log).join('\n'), () => finishNode());
+      }, () => finishNode());
     };
 
     // 面板关闭时当作跳过奖励，避免卡在「已赢但没结算」
@@ -308,10 +315,52 @@ export function createRunFlow(root: HTMLElement): RunFlow {
     const note = pendingNote;
     pendingNote = null;
     panel.show({
-      title: `选一张战利品 · 金币 +${goldReward}`,
-      text: `${note ?? ''}这张牌加进钟表学徒的牌库，本局有效。金币可以拿去商店买牌或修补。`,
+      title: `选一张战利品 · 金币 +${goldReward}${elite ? ' · 精英加码' : ''}`,
+      text: `${note ?? ''}选中后会问这张牌加进哪个单位的牌库（精英战保底一张二级牌）。金币可以拿去商店买牌或修补。`,
       actions,
       closeLabel: '不要了',
+      variant: 'reward',
+    });
+  }
+
+  /**
+   * 问一张牌加给哪个成员（奖励与商店共用）。缺席的成员也能收——
+   * 牌进牌库，等工匠修好归队就生效；给「放弃」留一条显式出口。
+   */
+  function askCardRecipient(card: CardInstance, proceed: (unitId: string) => void, cancel: () => void): void {
+    const actions = run.party.map((entry) => {
+      const blueprint = BLUEPRINTS[entry.blueprint];
+      return {
+        value: entry.unitId,
+        label: blueprint ? blueprint.name : entry.unitId,
+        hint:
+          entry.downed === true
+            ? '缺席中：牌收进牌库，修好归队后生效'
+            : `牌库 ${entry.deck.length} 张`,
+      };
+    });
+    actions.push({ value: 'skip', label: '放弃这张牌', hint: '空手继续' });
+
+    onValue = (value) => {
+      if (value === 'skip') {
+        cancel();
+        return;
+      }
+      const member = run.party.find((entry) => entry.unitId === value);
+      if (!member) {
+        cancel();
+        return;
+      }
+      proceed(member.unitId);
+    };
+    onContinue = null;
+
+    const def = CARDS[card.id];
+    panel.show({
+      title: `「${def ? cardLabel(def, card.level) : card.id}」加给谁？`,
+      text: '这张牌加入所选单位的牌库，本局有效。',
+      actions,
+      closeLabel: '放弃这张牌',
       variant: 'reward',
     });
   }
@@ -383,9 +432,12 @@ export function createRunFlow(root: HTMLElement): RunFlow {
         renderShop(offer);
         return;
       }
-      applyEffects(run, buyCardEffect(REWARD_UNIT, item));
-      save();
-      renderShop(offer);
+      // 商店买牌同样要选加给谁（与奖励同一条问法）
+      askCardRecipient({ id: item.card, level: item.level }, (unitId) => {
+        applyEffects(run, buyCardEffect(unitId, item));
+        save();
+        renderShop(offer);
+      }, () => renderShop(offer));
     };
     onContinue = () => finishNode();
 

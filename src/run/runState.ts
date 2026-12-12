@@ -360,9 +360,15 @@ function applyUpgradeCard(
  * 抽 n 张不重复的卡牌作为奖励候选（默认 3 张，等级都是 1）。
  * 每次调用 rngTick +1，随机源为 createRng(seed + rngTick)，同存档可复现。
  * `pool` 限定可抽的卡（局外解锁的奖励池）；缺省时退回全部卡表。
+ * `options.upgraded` 指定保底二级牌的张数（精英战加码用）：抽完后把末尾几张升到 2 级。
  * 池里的 id 不在 CARDS 里的会被过滤；池比请求数小则返回整池。
  */
-export function rollRewardCards(run: RunState, count = 3, pool?: readonly string[]): CardInstance[] {
+export function rollRewardCards(
+  run: RunState,
+  count = 3,
+  pool?: readonly string[],
+  options?: { upgraded?: number },
+): CardInstance[] {
   run.rngTick += 1;
   const rng = createRng(run.seed + run.rngTick);
 
@@ -379,7 +385,27 @@ export function rollRewardCards(run: RunState, count = 3, pool?: readonly string
     if (id === undefined) break;
     picked.push(cardInstance(id, 1));
   }
+
+  // 精英加码：末尾几张保底二级（抽几张就最多升几张，不会越界）
+  const upgraded = Math.min(Math.max(0, Math.floor(options?.upgraded ?? 0)), picked.length);
+  for (let i = picked.length - upgraded; i < picked.length; i += 1) {
+    const card = picked[i];
+    if (card) card.level = 2;
+  }
   return picked;
+}
+
+/** 精英战的金币加码（叠加在普通奖励之上）。 */
+export const ELITE_GOLD_BONUS = 12;
+
+/**
+ * 战斗胜利的金币奖励：普通 18-30，精英再加 12。
+ * rngTick +1 后派生随机源，与 rollRewardCards 同一套可复现规则。
+ */
+export function battleRewardGold(run: RunState, elite: boolean): number {
+  run.rngTick += 1;
+  const base = 18 + ((run.seed + run.rngTick * 13) % 13);
+  return elite ? base + ELITE_GOLD_BONUS : base;
 }
 
 /** 序列化：纯数据、稳定输出（不含时间戳），方便测试与 diff。 */
