@@ -1,4 +1,4 @@
-import type { CardPiles } from './cards';
+import type { CardInstance, CardPiles } from './cards';
 import type { Vec2 } from './grid';
 
 export type Team = 'player' | 'enemy';
@@ -31,12 +31,21 @@ export interface SkillDef {
  */
 export interface EnemyIntent {
   skill: SkillId;
-  targetUnitId: string;
+  /** 受击目标；kind='vent'（全场爆发）没有单一目标，缺省。 */
+  targetUnitId?: string;
   /** 规划出的落点（移动结束后站这里）。 */
   plannedTile: Vec2;
   /** 站到落点后是否真能打中；false 表示这次行动只是空走。 */
   willHit: boolean;
+  /**
+   * 机制意图（M4 敌方 gimmick）。缺省 = 普通攻击，走 applySkill；
+   * vent/lockfire 由 battle/gimmicks.ts 执行，不走技能表。
+   */
+  kind?: 'attack' | 'vent' | 'lockfire';
 }
+
+/** 敌方机制梗的机器可读键：数据在 enemies.ts，结算在 battle/gimmicks.ts。 */
+export type EnemyGimmick = 'pressure' | 'dismantle' | 'lockcolumn';
 
 export interface UnitState {
   id: string;
@@ -62,6 +71,16 @@ export interface UnitState {
   moved: boolean;
   /** 仅敌方有。 */
   intent?: EnemyIntent;
+  /** 仅 gimmick 敌人有：挂的是哪条机制梗（M4）。 */
+  gimmick?: EnemyGimmick;
+  /** 锅炉巨像的加压层数 0..3（gimmick='pressure'）。 */
+  pressure?: number;
+  /** 已经因「损失 20 生命」泄掉的总层数：从 maxHp-hp 推导时用来去重（gimmick='pressure'）。 */
+  pressureReleased?: number;
+  /** 巡逻哨塔本轮锁定的格（gimmick='lockcolumn'）。缺省 = 本轮没锁。 */
+  lockedTile?: Vec2;
+  /** 被拆解者删掉的牌：本场先扣着，战斗结束 settleParty 时归还（gimmick='dismantle'）。 */
+  removedCards?: CardInstance[];
 }
 
 /** 可破坏物件的种类（与 battle/terrain.ts 的字符对应）。 */
@@ -112,5 +131,5 @@ export type Outcome = 'ongoing' | 'victory' | 'defeat';
 /** 主角：他一倒，整局就失败（设计文档 Q18）。 */
 export const PROTAGONIST_ID = 'u-apprentice';
 
-/** 状态版本：M4 把地形与可破坏物件写进存档，旧档一律不兼容。 */
-export const STATE_VERSION = 4;
+/** 状态版本：v5 把敌方 gimmick 状态（加压/锁定格/被拆的牌）写进存档，旧档一律不兼容。 */
+export const STATE_VERSION = 5;

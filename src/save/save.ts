@@ -141,7 +141,10 @@ function readQueue(value: unknown, units: readonly UnitState[]): string[] | null
 function readUnit(value: unknown): UnitState | null {
   if (!isRecord(value)) return null;
 
-  const { id, name, team, blueprint, pos, hp, maxHp, speed, moveRange, moved, skills, cards, intent } = value;
+  const {
+    id, name, team, blueprint, pos, hp, maxHp, speed, moveRange, moved, skills, cards, intent,
+    gimmick, pressure, pressureReleased, lockedTile, removedCards,
+  } = value;
   if (typeof id !== 'string' || id.length === 0) return null;
   if (typeof name !== 'string' || name.length === 0) return null;
   if (!isTeam(team)) return null;
@@ -189,6 +192,32 @@ function readUnit(value: unknown): UnitState | null {
     unit.intent = parsedIntent;
   }
 
+  // gimmick 状态（v5）：字段必须与 gimmick 键匹配，防止脏档混进规则之外的状态
+  if (gimmick !== undefined) {
+    if (gimmick !== 'pressure' && gimmick !== 'dismantle' && gimmick !== 'lockcolumn') return null;
+    unit.gimmick = gimmick;
+  }
+  if (pressure !== undefined) {
+    if (unit.gimmick !== 'pressure' || !isNonNegativeInt(pressure) || pressure > 3) return null;
+    unit.pressure = pressure;
+  }
+  if (pressureReleased !== undefined) {
+    if (unit.gimmick !== 'pressure' || !isNonNegativeInt(pressureReleased)) return null;
+    unit.pressureReleased = pressureReleased;
+  }
+  if (lockedTile !== undefined) {
+    if (unit.gimmick !== 'lockcolumn') return null;
+    const tile = readTile(lockedTile);
+    if (!tile) return null;
+    unit.lockedTile = tile;
+  }
+  if (removedCards !== undefined) {
+    if (unit.gimmick !== 'dismantle') return null;
+    const list = readCardList(removedCards);
+    if (!list) return null;
+    unit.removedCards = list;
+  }
+
   return unit;
 }
 
@@ -226,13 +255,24 @@ function readCardList(value: unknown): CardInstance[] | null {
 
 function readIntent(value: unknown): EnemyIntent | null {
   if (!isRecord(value)) return null;
-  const { skill, targetUnitId, plannedTile, willHit } = value;
+  const { skill, targetUnitId, plannedTile, willHit, kind } = value;
   if (typeof skill !== 'string' || !SKILL_IDS.has(skill)) return null;
-  if (typeof targetUnitId !== 'string' || targetUnitId.length === 0) return null;
   if (typeof willHit !== 'boolean') return null;
+  if (kind !== undefined && kind !== 'attack' && kind !== 'vent' && kind !== 'lockfire') return null;
   const tile = readTile(plannedTile);
   if (!tile) return null;
-  return { skill: skill as SkillId, targetUnitId, plannedTile: tile, willHit };
+
+  const intent: EnemyIntent = { skill: skill as SkillId, plannedTile: tile, willHit };
+  if (kind !== undefined && kind !== 'attack') intent.kind = kind;
+
+  if (intent.kind === 'vent') {
+    // 全场爆发没有单一目标：带 targetUnitId 的 vent 档一律当脏档拒绝
+    if (targetUnitId !== undefined) return null;
+  } else {
+    if (typeof targetUnitId !== 'string' || targetUnitId.length === 0) return null;
+    intent.targetUnitId = targetUnitId;
+  }
+  return intent;
 }
 
 function readTile(value: unknown) {

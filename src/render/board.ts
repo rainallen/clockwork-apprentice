@@ -16,6 +16,8 @@ export interface RenderView {
   targets: ReadonlySet<string>;
   /** 会被打到的警示格：只标「会挨打」，不透露敌人走位与招式。 */
   warnings: ReadonlySet<string>;
+  /** 哨塔本轮锁定的格（红色角框常驻，站上去在它行动时挨 14）。 */
+  lockedTiles?: ReadonlySet<string>;
   /** 单位 id → 绘制偏移（世界像素），用于位移补间；只影响画面不改状态。 */
   offsets: ReadonlyMap<string, Vec2>;
   /** 单位 id → 受击闪白强度（0..1）。 */
@@ -57,6 +59,7 @@ export function renderBoard(
   drawTerrain(ctx, state);
   drawReachable(ctx, view);
   drawTargets(ctx, view);
+  drawLockedTiles(ctx, view);
   drawHover(ctx, view);
 
   for (const unit of state.units) {
@@ -168,6 +171,41 @@ function drawHover(ctx: CanvasRenderingContext2D, view: RenderView): void {
   ctx.strokeStyle = PALETTE.paper;
   ctx.lineWidth = 1;
   ctx.strokeRect(view.hover.x * TILE + 0.5, view.hover.y * TILE + 0.5, TILE - 1, TILE - 1);
+}
+
+/**
+ * 哨塔锁定格：红角框常亮 + 淡红底。与「受击预警」的头顶三角区分开——
+ * 锁定格是「站在这里才挨打」，玩家看得见、来得及走开。
+ */
+function drawLockedTiles(ctx: CanvasRenderingContext2D, view: RenderView): void {
+  if (!view.lockedTiles || view.lockedTiles.size === 0) return;
+  ctx.fillStyle = 'rgba(163, 36, 42, 0.18)';
+  forEachTile(view.lockedTiles, (x, y) => {
+    ctx.fillRect(x * TILE + 1, y * TILE + 1, TILE - 2, TILE - 2);
+  });
+
+  ctx.strokeStyle = PALETTE.blood;
+  ctx.lineWidth = 2;
+  const arm = 8;
+  forEachTile(view.lockedTiles, (x, y) => {
+    const px = x * TILE + 2;
+    const py = y * TILE + 2;
+    const s = TILE - 4;
+    ctx.beginPath();
+    ctx.moveTo(px + arm, py);
+    ctx.lineTo(px, py);
+    ctx.lineTo(px, py + arm);
+    ctx.moveTo(px + s - arm, py);
+    ctx.lineTo(px + s, py);
+    ctx.lineTo(px + s, py + arm);
+    ctx.moveTo(px + arm, py + s);
+    ctx.lineTo(px, py + s);
+    ctx.lineTo(px, py + s - arm);
+    ctx.moveTo(px + s - arm, py + s);
+    ctx.lineTo(px + s, py + s);
+    ctx.lineTo(px + s, py + s - arm);
+    ctx.stroke();
+  });
 }
 
 function drawUnit(ctx: CanvasRenderingContext2D, unit: UnitState, view: RenderView): void {

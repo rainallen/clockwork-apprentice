@@ -231,6 +231,9 @@ export function createBattleFromParty(
         speed: template.speed,
         moveRange: template.moveRange,
         skills: [...template.skills],
+        // gimmick 状态按模板键挂上；普通单位没有这个字段
+        ...(template.gimmickKey ? { gimmick: template.gimmickKey } : {}),
+        ...(template.gimmickKey === 'pressure' ? { pressure: 0, pressureReleased: 0 } : {}),
         moved: false,
       });
     }
@@ -253,16 +256,18 @@ export function createBattleFromParty(
 /**
  * 战斗结束后把队伍状态收回跑图：
  * 血量取战斗里的当前值，牌库取「牌库 + 弃牌堆 + 手牌」的并集（打出去的牌不会真的消失）。
+ * 被拆解者删掉的牌（removedCards）也在这里归还——「本场有效」到结算为止。
  */
 export function settleParty(state: BattleState): RunMember[] {
   const members: RunMember[] = [];
   for (const unit of state.units) {
     if (unit.team !== 'player' || !unit.cards) continue;
     const cards = unit.cards;
+    const removed = unit.removedCards ?? [];
     members.push({
       unitId: unit.id,
       blueprint: unit.blueprint,
-      deck: [...cards.deck, ...cards.discard, ...cards.hand].map((card) => ({ ...card })),
+      deck: [...cards.deck, ...cards.discard, ...cards.hand, ...removed].map((card) => ({ ...card })),
       hp: Math.max(0, Math.min(unit.hp, unit.maxHp)),
       maxHp: unit.maxHp,
     });

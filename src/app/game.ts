@@ -4,6 +4,13 @@ import { pickTerrainFor, TERRAINS } from '../battle/terrain';
 import { applyCard, cardDef, cardTiles, needsTile } from '../battle/cards';
 import { createRng, discardHand, drawHand, pileCounts, playCard } from '../battle/deck';
 import { executeIntent, moveAlongPath, planEnemyAction, refreshIntents, warningTiles } from '../battle/enemyAI';
+import {
+  afterEnemyHit,
+  beginEnemyActivation,
+  executeGimmickIntent,
+  gimmickNameplate,
+  lockedTiles,
+} from '../battle/gimmicks';
 import { reachableTiles } from '../battle/movement';
 import { activeUnit, finishActivation, outcome, pruneQueue } from '../battle/queue';
 import { isAlive, unitAt } from '../battle/skills';
@@ -22,6 +29,7 @@ import { createViewport, resizeViewport, TILE, type Viewport } from '../render/v
 import { deserializeBattle, serializeBattle } from '../save/save';
 import { clearStorage, loadFromStorage, saveToStorage } from '../save/storage';
 import { createCardChoice, type CardChoice } from '../ui/cardChoice';
+import { createBossHud, type BossHud, type BossHudInput } from '../ui/bossHud';
 import { createHud, type Hud, type QueueEntry } from '../ui/hud';
 import { FixedStepLoop } from './loop';
 import { loadFeedbackPrefs, saveFeedbackPrefs, type FeedbackPrefs } from './settings';
@@ -85,6 +93,10 @@ function hintFor(def: CardDef): string {
  */
 export class Game {
   private readonly hud: Hud;
+  /** BOSS / 精英名牌：有 gimmick 敌人才亮，普通战斗整块藏起来。 */
+  private readonly bossHud: BossHud;
+  /** 名牌当前显示的单位 id；换人时走 show（整体替换），同人走 update（局部刷新）。 */
+  private nameplateFor: string | null = null;
   private readonly viewport: Viewport;
   private readonly loop: FixedStepLoop;
   private readonly detachPointer: () => void;
@@ -141,6 +153,7 @@ export class Game {
       onSkip: () => this.skipAction(),
       onDismiss: () => this.dismissCards(),
     });
+    this.bossHud = createBossHud(root);
     this.viewport = createViewport(this.hud.canvas);
     this.applyPrefs();
     this.hud.setFeedbackPrefs(this.prefs);
@@ -514,6 +527,7 @@ export class Game {
     this.hud.setInspector(inspected ?? null);
     this.hud.setPiles(active?.cards ? pileCounts(active.cards) : null, myTurn);
     this.hud.setSaveTime(this.lastSaveAt);
+    this.syncNameplate();
 
     // 胜负横幅延迟亮：最后一击的顿帧/碎屑/飘字先演完（结算停顿）
     if (current === 'ongoing') {
@@ -612,6 +626,35 @@ export class Game {
     return findUnit(this.state, this.inspectedUnitId);
   }
 
+  /**
+   * BOSS / 精英名牌同步：血量与加压层数随时跟着战斗状态走。
+   * 数据全部来自 gimmicks.gimmickNameplate；普通战斗返回 null，名牌整体隐藏。
+   */
+  private syncNameplate(): void {
+    const plate = gimmickNameplate(this.state);
+    if (!plate) {
+      this.bossHud.hide();
+      this.nameplateFor = null;
+      return;
+    }
+
+    const input: BossHudInput = {
+      name: plate.name,
+      hp: plate.hp,
+      maxHp: plate.maxHp,
+      gimmick: plate.gimmick,
+      elite: plate.elite,
+    };
+    if (plate.stacks !== undefined) input.stacks = plate.stacks;
+
+    if (this.nameplateFor !== plate.unitId) {
+      this.bossHud.show(input);
+      this.nameplateFor = plate.unitId;
+    } else {
+      this.bossHud.update(input);
+    }
+  }
+
   private scheduleEnemy(enemyId: string): void {
     if (this.enemyActing || this.scheduledFor === enemyId) return;
     this.enemyActing = true;
@@ -620,6 +663,18 @@ export class Game {
   }
 
   private runEnemyTurn(enemyId: string): void {
+    // gimmick 轮起钩子：锅炉巨像先泄压（按损失生命）再加压（偶数轮），然后才规划这一拍
+    for (const effect of beginEnemyActivation(this.state, enemyId)) {
+      const name = findUnit(this.state, effect.unitId)?.name ?? '敌人';
+      if (effect.kind === 'pressure-up') {
+        this.hud.notify(`${name} 加压：${effect.stacks}/${3}`);
+        this.sfx.play('turn');
+      } else if (effect.kind === 'pressure-release') {
+        this.hud.notify(`${name} 泄压一层（剩 ${effect.stacks} 层）`);
+      }
+      this.syncNameplate();
+    }
+
     const plan = planEnemyAction(this.state, enemyId);
     if (!plan) {
       this.finishEnemy(enemyId);
@@ -639,30 +694,57 @@ export class Game {
   }
 
   private runEnemyStrike(enemyId: string, intent: NonNullable<UnitState['intent']>): void {
-    const targetTile = findUnit(this.state, intent.targetUnitId)?.pos;
-    const result = executeIntent(this.state, enemyId, intent);
+    const targetTile = intent.targetUnitId ? findUnit(this.state, intent.targetUnitId)?.pos : undefined;
 
-    if (result.ok) {
-      this.hud.notify(result.log);
-      this.playHitFeedback(
-        enemyId,
-        intent.targetUnitId,
-        targetTile,
-        result.damage,
-        result.heal,
-        result.killed !== null,
-        false,
-        result.damage,
-      );
+    if (intent.kind === 'vent' || intent.kind === 'lockfire') {
+      // gimmick 意图：vent 是全场 AoE（多个 hit），lockfire 是锁定价；都不走技能表
+      const strike = executeGimmickIntent(this.state, enemyId, intent);
+      this.hud.notify(strike.log);
+      if (strike.ok) {
+        for (const hit of strike.hits) {
+          this.playHitFeedback(enemyId, hit.unitId, hit.tile, hit.damage, 0, hit.killed, false, hit.damage);
+        }
+      } else {
+        const attacker = findUnit(this.state, enemyId);
+        if (attacker) this.playHitFeedback(enemyId, enemyId, attacker.pos, 0, 0, false, true, 0);
+      }
+      this.syncNameplate();
     } else {
-      const name = findUnit(this.state, enemyId)?.name ?? '敌人';
-      this.hud.notify(`${name} 没能打中：${result.log}`);
-      this.playHitFeedback(enemyId, intent.targetUnitId, targetTile, 0, 0, false, true, 0);
+      const result = executeIntent(this.state, enemyId, intent);
+
+      if (result.ok) {
+        this.hud.notify(result.log);
+        this.playHitFeedback(
+          enemyId,
+          intent.targetUnitId ?? '',
+          targetTile,
+          result.damage,
+          result.heal,
+          result.killed !== null,
+          false,
+          result.damage,
+        );
+        // 拆解者：命中后把一张牌从目标牌库里拆走（事件转 toast，音效走 ui 声）
+        if (result.damage > 0 && intent.targetUnitId) {
+          for (const effect of afterEnemyHit(this.state, enemyId, intent.targetUnitId)) {
+            if (effect.kind !== 'dismantle') continue;
+            const victim = findUnit(this.state, effect.targetUnitId)?.name ?? '目标';
+            this.hud.notify(`「${effect.cardName}」被从${victim}的牌库里拆走了`);
+            this.sfx.play('ui');
+          }
+        }
+      } else {
+        const name = findUnit(this.state, enemyId)?.name ?? '敌人';
+        this.hud.notify(`${name} 没能打中：${result.log}`);
+        this.playHitFeedback(enemyId, intent.targetUnitId ?? '', targetTile, 0, 0, false, true, 0);
+      }
     }
+
     pruneQueue(this.state);
     refreshIntents(this.state);
     this.autosave();
     this.hud.setQueue(this.buildQueueView());
+    this.syncNameplate();
 
     this.pushBeat(BEAT_GAP_SECONDS, () => this.finishEnemy(enemyId));
   }
@@ -733,7 +815,7 @@ export class Game {
     }
     const loaded = deserializeBattle(raw);
     if (!loaded) {
-      this.hud.notify('存档无效或版本不匹配（当前只支持 v2）');
+      this.hud.notify('存档无效或版本不匹配（当前战斗存档为 v5）');
       return;
     }
     this.state = loaded;
@@ -783,6 +865,7 @@ export class Game {
     this.pendingCard = null;
     this.panelDismissed = false;
     this.inspectedUnitId = null;
+    this.nameplateFor = null;
     this.reachable = new Set();
     this.targets = new Set();
     this.cardChoice.hide();
@@ -842,6 +925,7 @@ export class Game {
       reachable: this.reachable,
       targets: this.targets,
       warnings: warningTiles(this.state),
+      lockedTiles: lockedTiles(this.state),
       offsets: this.buildOffsets(),
       flashes,
       shake: this.feedback.shakeOffset(),

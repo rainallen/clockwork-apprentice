@@ -1,4 +1,4 @@
-import type { SkillId } from '../core/types';
+import type { EnemyGimmick, SkillId } from '../core/types';
 import { BOARD_H } from '../core/grid';
 import { createRng } from './deck';
 
@@ -28,6 +28,8 @@ export interface EnemyTemplate {
   skills: SkillId[];
   /** 一句话机制说明，给 BOSS 名牌 UI 显示。 */
   gimmick: string;
+  /** 机制梗的机器可读键；结算逻辑按它分流（battle/gimmicks.ts）。普通单位不挂。 */
+  gimmickKey?: EnemyGimmick;
 }
 
 /**
@@ -45,6 +47,7 @@ export const ENEMY_TEMPLATES: Record<string, EnemyTemplate> = {
     moveRange: 2,
     skills: ['ram', 'claw'],
     gimmick: '每两轮加压一层，3 层满则全场 12 伤害；被攻击时加压层数不减少，但每损失 20 点生命会泄压一层',
+    gimmickKey: 'pressure',
   },
   'elite-dismantler': {
     id: 'elite-dismantler',
@@ -56,6 +59,7 @@ export const ENEMY_TEMPLATES: Record<string, EnemyTemplate> = {
     moveRange: 3,
     skills: ['claw'],
     gimmick: '每次命中永久删除目标牌库里随机 1 张牌（本场有效）',
+    gimmickKey: 'dismantle',
   },
   'elite-watchtower': {
     id: 'elite-watchtower',
@@ -67,6 +71,7 @@ export const ENEMY_TEMPLATES: Record<string, EnemyTemplate> = {
     moveRange: 0,
     skills: ['bolt'],
     gimmick: '每轮锁定自己所在列的一格，站在该格的我方单位在它行动时受 14 伤害',
+    gimmickKey: 'lockcolumn',
   },
   'normal-rustmite': {
     id: 'normal-rustmite',

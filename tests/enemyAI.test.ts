@@ -11,7 +11,7 @@ describe('敌方意图与行为', () => {
     if (!plan) return;
 
     const enemy = findUnit(state, 'e-boiler');
-    const target = findUnit(state, plan.intent.targetUnitId);
+    const target = findUnit(state, plan.intent.targetUnitId ?? '');
     expect(enemy).toBeDefined();
     expect(target?.team).toBe('player');
     expect(plan.intent.willHit).toBe(false);

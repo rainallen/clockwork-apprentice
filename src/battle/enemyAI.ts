@@ -1,5 +1,6 @@
 import { inBounds, manhattan, neighbors, tileKey, type Vec2 } from '../core/grid';
 import type { BattleState, EnemyIntent, UnitState } from '../core/types';
+import { PRESSURE_MAX } from './gimmicks';
 import { occupiedTiles } from './movement';
 import { livingUnits } from './queue';
 import { applySkill, isAlive, skillDef, type SkillResult } from './skills';
@@ -7,6 +8,7 @@ import { applySkill, isAlive, skillDef, type SkillResult } from './skills';
 /**
  * 敌方行为表（风险 8：先做简单启发式 + 脚本化意图，不做搜索式 AI）。
  * 规则只有一条：优先打现在就能打到的（血最少的那个），否则朝最近的我方单位走。
+ * gimmick 敌人在通用规则之前先走自己的机制分支（battle/gimmicks.ts 是结算真相）。
  * 全程确定性——同样的局面永远给出同样的规划，玩家才能靠站位去猜与破。
  */
 export interface EnemyPlan {
@@ -19,10 +21,42 @@ export function planEnemyAction(state: BattleState, enemyId: string): EnemyPlan 
   const enemy = state.units.find((unit) => unit.id === enemyId);
   if (!enemy || !isAlive(enemy) || enemy.team !== 'enemy') return null;
 
+  const players = livingUnits(state).filter((unit) => unit.team === 'player');
+
+  // 锅炉巨像：压力满格 → 下一拍泄压爆发（全场 AoE，不走技能表）。
+  // 有活口才谈「会打中」；意图的 skill 字段只是占位，执行时被 kind 分流。
+  if (enemy.gimmick === 'pressure' && (enemy.pressure ?? 0) >= PRESSURE_MAX) {
+    return {
+      intent: {
+        skill: enemy.skills?.[0] ?? 'ram',
+        plannedTile: { ...enemy.pos },
+        willHit: players.length > 0,
+        kind: 'vent',
+      },
+      path: [],
+    };
+  }
+
+  // 巡逻哨塔：锁定格上有人 → 锁定射击（原地不动）；没人 → 照常按射程找目标。
+  if (enemy.gimmick === 'lockcolumn' && enemy.lockedTile) {
+    const locked = enemy.lockedTile;
+    const marked = players.find((unit) => unit.pos.x === locked.x && unit.pos.y === locked.y);
+    if (marked) {
+      return {
+        intent: {
+          skill: enemy.skills?.[0] ?? 'bolt',
+          targetUnitId: marked.id,
+          plannedTile: { ...enemy.pos },
+          willHit: true,
+          kind: 'lockfire',
+        },
+        path: [],
+      };
+    }
+  }
+
   const skill = pickAttackSkill(enemy);
   if (!skill) return null;
-
-  const players = livingUnits(state).filter((unit) => unit.team === 'player');
   if (players.length === 0) return null;
 
   const target = pickTarget(enemy, players, skill.range);
@@ -149,9 +183,9 @@ export function moveAlongPath(state: BattleState, enemyId: string, path: readonl
   return true;
 }
 
-/** 执行意图里的那一击（移动已在演出里做完）。 */
+/** 执行意图里的那一击（移动已在演出里做完）。gimmick 意图（vent/lockfire）由 gimmicks 层执行，不走这里。 */
 export function executeIntent(state: BattleState, enemyId: string, intent: EnemyIntent): SkillResult {
-  return applySkill(state, enemyId, intent.skill, intent.targetUnitId);
+  return applySkill(state, enemyId, intent.skill, intent.targetUnitId ?? '');
 }
 
 /**
@@ -182,6 +216,16 @@ export function warningTiles(state: BattleState): Set<string> {
   for (const unit of state.units) {
     const intent = unit.intent;
     if (unit.team !== 'enemy' || !isAlive(unit) || !intent || !intent.willHit) continue;
+
+    // 泄压爆发是全场 AoE：所有活着的我方单位都在弹着点上
+    if (intent.kind === 'vent') {
+      for (const target of state.units) {
+        if (target.team === 'player' && isAlive(target)) tiles.add(tileKey(target.pos));
+      }
+      continue;
+    }
+
+    if (!intent.targetUnitId) continue;
     const target = state.units.find((candidate) => candidate.id === intent.targetUnitId);
     if (target && isAlive(target)) tiles.add(tileKey(target.pos));
   }

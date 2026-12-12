@@ -1,4 +1,5 @@
 import { PROTAGONIST_ID, type BattleState, type Outcome, type UnitState } from '../core/types';
+import { applyRoundStart } from './gimmicks';
 import { isAlive } from './skills';
 
 /**
@@ -18,11 +19,12 @@ export function buildQueue(units: readonly UnitState[]): string[] {
     .map((unit) => unit.id);
 }
 
-/** 开新一轮：轮次 +1、重排队列、清掉移动标记。 */
+/** 开新一轮：轮次 +1、重排队列、清掉移动标记，并刷新敌方 gimmick 的轮起状态（哨塔锁格）。 */
 export function startRound(state: BattleState): void {
   state.turn += 1;
   for (const unit of state.units) unit.moved = false;
   state.queue = buildQueue(state.units);
+  applyRoundStart(state);
 }
 
 export function activeUnit(state: BattleState): UnitState | undefined {

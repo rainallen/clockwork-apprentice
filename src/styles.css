@@ -1111,3 +1111,86 @@ canvas.board {
     flex: 1 1 auto;
   }
 }
+
+/* BOSS / 精英名牌：棋盘上方的一条敌方状态。硬边 + 铜线，保持糙像素基调 */
+.boss-hud {
+  margin: 10px 20px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--brass-dark);
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+}
+
+.boss-hud[data-elite='true'] {
+  border-color: var(--danger);
+}
+
+.boss-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.boss-tag {
+  padding: 1px 8px;
+  border: 1px solid var(--brass-light);
+  color: var(--brass-light);
+  font-size: 11px;
+  letter-spacing: 2px;
+}
+
+.boss-hud[data-elite='true'] .boss-tag {
+  border-color: var(--danger);
+  color: #e08a8a;
+}
+
+.boss-name {
+  font-size: 16px;
+  letter-spacing: 1px;
+  color: var(--paper);
+}
+
+.boss-stacks {
+  margin-left: auto;
+  padding: 1px 8px;
+  border: 1px solid var(--danger);
+  color: #e08a8a;
+  font-size: 12px;
+}
+
+.boss-hp-bar {
+  margin: 6px 0 4px;
+  height: 8px;
+  border: 1px solid var(--line);
+  background: #17141c;
+}
+
+.boss-hp-fill {
+  height: 100%;
+  background: linear-gradient(180deg, var(--danger), #7a1a1e);
+}
+
+.boss-hud[data-elite='true'] .boss-hp-fill {
+  background: linear-gradient(180deg, var(--brass), var(--brass-dark));
+}
+
+.boss-hp-text {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.boss-gimmick {
+  margin-left: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+@media (max-width: 860px) {
+  .boss-hud {
+    margin: 8px 12px 0;
+  }
+
+  .boss-gimmick {
+    display: block;
+    margin-left: 0;
+  }
+}
