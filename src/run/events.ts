@@ -231,7 +231,7 @@ export const EVENTS: RunEvent[] = [
         effects: [gold(-15), upgradeCard(APPRENTICE, 'patch-plate')],
       },
       {
-        label: '先许愿（它叼走一张「抢先上弦」，塞给你一袋铜板：获得 {gold} 金币）',
+        label: `先许愿（它叼走一张「${cardName('cut-in')}」，塞给你一袋铜板：获得 {gold} 金币）`,
         effects: [removeCard(APPRENTICE, 'cut-in'), gold(20)],
       },
     ],

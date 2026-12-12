@@ -16,7 +16,7 @@ export interface ShopItem {
 
 export interface ShopOffer {
   items: ShopItem[];
-  /** 修补服务：花金币给全队治疗。价格固定，M4 再拆成按人计数。 */
+  /** 修补服务：花金币给全队治疗。价格固定，按人拆分尚未做。 */
   repair: { price: number; heal: number };
 }
 

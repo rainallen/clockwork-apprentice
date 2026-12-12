@@ -255,7 +255,7 @@ function applyHeal(run: RunState, unitId: string, amount: number): RunEffectOutc
   };
 }
 
-/** 伤害：血量下限 0，打到 0 只记录（死亡规则留到 M4）。 */
+/** 伤害：血量下限 0；打到 0 记为倒下（缺席到下一个工匠节点，M4 战损规则）。 */
 function applyDamage(run: RunState, unitId: string, amount: number): RunEffectOutcome {
   const member = memberOf(run, unitId);
   if (member === undefined) return { ok: false, log: `找不到成员：${unitId}` };
@@ -267,7 +267,7 @@ function applyDamage(run: RunState, unitId: string, amount: number): RunEffectOu
   if (member.hp === 0) {
     return {
       ok: true,
-      log: `${memberName(member)} 受到 ${amount} 点伤害，倒下了（死亡规则留到 M4）`,
+      log: `${memberName(member)} 受到 ${amount} 点伤害，倒下了（到工匠节点可修好）`,
     };
   }
   return {

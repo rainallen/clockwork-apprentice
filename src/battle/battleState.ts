@@ -36,7 +36,7 @@ interface EnemySeed {
 
 /**
  * 我方三个单位由蓝图决定属性与牌库（M2 起：局内成长 = 牌组构筑）。
- * 站位仍然固定——跑图与布阵留到 M3。
+ * 站位固定（布阵尚未开放）；跑图模式由 createBattleFromParty 接手。
  */
 const PLAYER_SEEDS: readonly PlayerSeed[] = [
   { id: 'u-apprentice', blueprint: 'apprentice', x: 1, y: 2 },
@@ -164,7 +164,7 @@ export function startingDeck(blueprintId: string): CardInstance[] {
   return blueprintDeck(blueprintId);
 }
 
-/** 跑图里三个成员进战斗时的站位（依然固定，布阵留到 M4）。 */
+/** 跑图里三个成员进战斗时的站位（布阵尚未开放，站位固定）。 */
 const PARTY_POSITIONS: readonly Vec2[] = [vec(1, 2), vec(2, 3), vec(1, 4)];
 
 /**

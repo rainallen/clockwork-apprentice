@@ -202,7 +202,7 @@ export function createRunFlow(root: HTMLElement): RunFlow {
     game?.playMusic(boss ? 'boss' : 'battle');
   }
 
-  /** 最后一层的战斗节点就是 BOSS 战（M4 会换成真正的 BOSS 单位）。 */
+  /** 最后一层的战斗节点就是 BOSS 战（终点层换用 BOSS 阵容与配乐）。 */
   function isBossNode(): boolean {
     const node = run.currentNodeId
       ? run.map.layers.flat().find((candidate) => candidate.id === run.currentNodeId)
@@ -239,10 +239,14 @@ export function createRunFlow(root: HTMLElement): RunFlow {
 
     if (result === 'defeat') {
       // 整局失败也要结算局外点数（连败也得有进展）
-      settleCurrentRun(false);
+      const gained = settleCurrentRun(false);
       clearRun();
       run = newRun();
-      showMessage('整局失败', '钟表学徒倒下了。这一局到此为止——局外解锁留到 M4。', () => showMap());
+      showMessage(
+        '整局失败',
+        `钟表学徒倒下了，这一局到此为止。结算得 ${gained} 点解锁点数——点数能换新蓝图与新牌，下一局带上。`,
+        () => showMap(),
+      );
       return;
     }
 
@@ -567,7 +571,7 @@ export function createRunFlow(root: HTMLElement): RunFlow {
       const gained = settleCurrentRun(true);
       showMessage(
         '这一局跑完了',
-        `你走完了整张地图（${run.clearedNodeIds.length} 个节点），拿到 ${gained} 点解锁点数。M5 会把终点换成正式通关结算。`,
+        `你带着僚机走完了整张地图（${run.clearedNodeIds.length} 个节点），锅炉巨像停了摆。结算得 ${gained} 点解锁点数。`,
         () => {
           clearRun();
           run = newRun();

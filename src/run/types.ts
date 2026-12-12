@@ -1,4 +1,4 @@
-﻿/**
+/**
  * M3 跑图系统的**类型契约**。
  *
  * 分工：地图生成在 run/mapGen.ts，状态与奖励在 run/runState.ts，
@@ -7,7 +7,7 @@
  */
 import type { CardInstance, CardId } from '../core/cards';
 
-/** 节点类型：战斗 / 随机事件 / 商店 / 工匠。精英与 BOSS 留到 M4。 */
+/** 节点类型：战斗 / 随机事件 / 商店 / 工匠；精英（M4）与 BOSS 战（终点层）。 */
 export type NodeKind = 'battle' | 'event' | 'shop' | 'craftsman' | 'elite';
 
 /** 地图上一个节点。x/y 是画图用的归一化坐标（0..1），不参与规则。 */

@@ -227,8 +227,8 @@ export function createHud(root: HTMLElement, handlers: HudHandlers): Hud {
       outcomeTitle.textContent = outcome === 'victory' ? '战斗胜利' : '整局失败';
       outcomeText.textContent =
         outcome === 'victory'
-          ? '机械造物全部停摆。M2 会把这里接成「跑图 → 下一场战斗」。'
-          : '钟表学徒倒下了。这一局结束——肉鸽的单局到此为止，局外解锁留到 M4。';
+          ? '机械造物全部停摆。收下战利品，继续往下走。'
+          : '钟表学徒倒下了。这一局到此为止——局外的解锁点数按走过的路结算。';
     },
     setFeedbackPrefs(prefs) {
       for (const input of toggleInputs) {
