@@ -2,6 +2,7 @@ import { BOARD_H, BOARD_W, type Vec2 } from '../core/grid';
 import type { BattleState, UnitState } from '../core/types';
 import { isAlive } from '../battle/skills';
 import { PALETTE } from './palette';
+import { drawPixelSprite, getSprite } from './sprites';
 import { BOARD_PX_H, BOARD_PX_W, TILE } from './viewport';
 
 export interface RenderView {
@@ -214,7 +215,7 @@ function drawUnit(ctx: CanvasRenderingContext2D, unit: UnitState, view: RenderVi
   const baseY = Math.round(unit.pos.y * TILE + (offset?.y ?? 0));
   const isActive = view.activeUnitId === unit.id;
   const isSelected = view.selectedUnitId === unit.id;
-  const style = spriteStyle(unit);
+  const sprite = getSprite(unit.blueprint);
 
   if (isSelected) {
     ctx.strokeStyle = PALETTE.brassLight;
@@ -227,19 +228,28 @@ function drawUnit(ctx: CanvasRenderingContext2D, unit: UnitState, view: RenderVi
   ctx.save();
   if (dim) ctx.globalAlpha = 0.5;
 
-  // 立在格子中下部的方块，尺寸按蓝图区分（M5 换正式 sprite 前先靠这个分辨谁是谁）
-  const size = style.size;
-  const bodyX = baseX + Math.floor((TILE - size) / 2);
-  const bodyY = baseY + Math.floor((TILE - size) / 2) - 1;
-
-  ctx.fillStyle = PALETTE.shadow;
-  ctx.fillRect(bodyX + 1, bodyY + size + 1, size - 2, 3);
-
-  drawSprite(ctx, style, bodyX, bodyY);
-
   // 血条抖动只跟闪白的前半段（约 100ms）：读得出「这一下打到了」，又不至于一直在抖
   const jitter = flash > 0.5 ? (Math.round(flash * 37) % 3) - 1 : 0;
-  drawHpBar(ctx, unit, bodyX + jitter, bodyY + size + 2, size);
+
+  if (sprite) {
+    // M5 像素 sprite：16×16×2 正好占满一格。影子压格底，血条画在格内底部
+    ctx.fillStyle = PALETTE.shadow;
+    ctx.fillRect(baseX + 3, baseY + TILE - 2, TILE - 6, 2);
+    drawPixelSprite(ctx, sprite, baseX, baseY);
+    drawHpBar(ctx, unit, baseX + 6 + jitter, baseY + TILE - 7, TILE - 12);
+  } else {
+    // 未知蓝图的兜底：几何块（数据缺失也不能画不出来）
+    const style = spriteStyle(unit);
+    const size = style.size;
+    const bodyX = baseX + Math.floor((TILE - size) / 2);
+    const bodyY = baseY + Math.floor((TILE - size) / 2) - 1;
+
+    ctx.fillStyle = PALETTE.shadow;
+    ctx.fillRect(bodyX + 1, bodyY + size + 1, size - 2, 3);
+
+    drawSprite(ctx, style, bodyX, bodyY);
+    drawHpBar(ctx, unit, bodyX + jitter, bodyY + size + 2, size);
+  }
   ctx.restore();
 
   if (isActive) drawActiveBrackets(ctx, baseX, baseY);
@@ -251,8 +261,8 @@ function drawUnit(ctx: CanvasRenderingContext2D, unit: UnitState, view: RenderVi
 }
 
 /**
- * 每个蓝图的方块外形：尺寸 + 三色 + 一个徽记。
- * 这不是正式美术（M5 才换 sprite），目的是让三个角色不靠名字也能分辨。
+ * 兜底用的几何块外形：尺寸 + 三色 + 一个徽记。
+ * 已被像素 sprite 取代（M5），只留给「卡表/模板里新加但还没画 sprite」的蓝图。
  */
 interface SpriteStyle {
   size: number;
