@@ -11,12 +11,14 @@ import {
   battleRewardGold,
   completeNode,
   createRun,
+  deserializeRun,
   enterNode,
   isRunFinished,
   markDowned,
   memberOf,
   reviveAll,
   rollRewardCards,
+  serializeRun,
 } from '../run/runState';
 import { buyCardEffect, buyRepairEffects, createShopOffer, type ShopOffer } from '../run/shop';
 import type { RunMember, RunState } from '../run/types';
@@ -104,6 +106,88 @@ export function createRunFlow(root: HTMLElement): RunFlow {
     metaView.show(meta);
   });
   root.appendChild(metaButton);
+
+  // 跑图进度导入导出：与「解锁」并排。
+  // 节点进行中（currentNodeId 非空）一律拒绝——那时队伍牌库还在场上或面板里，快照不完整。
+  const runExportButton = document.createElement('button');
+  runExportButton.type = 'button';
+  runExportButton.className = 'btn meta-entry';
+  runExportButton.textContent = '导出进度';
+  runExportButton.addEventListener('click', () => exportRunProgress());
+  root.appendChild(runExportButton);
+
+  const runImportButton = document.createElement('button');
+  runImportButton.type = 'button';
+  runImportButton.className = 'btn meta-entry';
+  runImportButton.textContent = '导入进度';
+  runImportButton.addEventListener('click', () => runFileInput.click());
+  root.appendChild(runImportButton);
+
+  const runFileInput = document.createElement('input');
+  runFileInput.type = 'file';
+  runFileInput.accept = 'application/json,.json';
+  runFileInput.hidden = true;
+  runFileInput.dataset.runFile = 'true';
+  runFileInput.addEventListener('change', () => {
+    const file = runFileInput.files?.[0];
+    if (file) void importRunProgress(file);
+    runFileInput.value = '';
+  });
+  root.appendChild(runFileInput);
+
+  function exportRunProgress(): void {
+    if (run.currentNodeId !== null) {
+      showMessage('导出进度', '当前节点还没走完——先处理完战斗/事件/商店/工匠再导出。', () => showMap());
+      return;
+    }
+    const blob = new Blob([serializeRun(run)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `clockwork-run-${run.clearedNodeIds.length}nodes.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    showMessage('导出进度', '进度已导出为 JSON——换设备/换浏览器时用「导入进度」接回来。', () => showMap());
+  }
+
+  async function importRunProgress(file: File): Promise<void> {
+    if (run.currentNodeId !== null) {
+      showMessage('导入进度', '当前节点还没走完——先处理完战斗/事件/商店/工匠再导入。', () => showMap());
+      return;
+    }
+
+    let raw: string;
+    try {
+      raw = await file.text();
+    } catch {
+      showMessage('导入进度', '读不到该文件。', () => showMap());
+      return;
+    }
+    const parsed = deserializeRun(raw);
+    if (!parsed) {
+      showMessage('导入进度', '进度文件无效或版本不匹配（当前进度存档为 run:v1）。', () => showMap());
+      return;
+    }
+
+    run = parsed;
+    // 导进来的旧档也要按当前解锁过滤（蓝图被锁时不该留在队伍里）
+    filterPartyByUnlocks(run, meta);
+    save();
+    // 快照可能停在某个节点里：战斗节点重开这一场，其余按完成处理（与刷新语义一致）
+    const node = run.currentNodeId
+      ? run.map.layers.flat().find((candidate) => candidate.id === run.currentNodeId)
+      : undefined;
+    if (node && (node.kind === 'battle' || node.kind === 'elite')) {
+      startBattle();
+      return;
+    }
+    if (node) {
+      completeNode(run);
+      save();
+    }
+    pendingNote = '进度已导入。';
+    showMap();
+  }
 
   function save(): void {
     saveRun(run);
@@ -602,8 +686,8 @@ export function createRunFlow(root: HTMLElement): RunFlow {
       const node = run.currentNodeId
         ? run.map.layers.flat().find((candidate) => candidate.id === run.currentNodeId)
         : undefined;
-      if (node && node.kind === 'battle') {
-        // 刷新在战斗节点里：重开这一场（战斗内进度另有战斗存档兜底）
+      if (node && (node.kind === 'battle' || node.kind === 'elite')) {
+        // 刷新在战斗节点里（普通/精英都算）：重开这一场（战斗内进度另有战斗存档兜底）
         startBattle();
         return;
       }
